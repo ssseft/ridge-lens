@@ -47,6 +47,34 @@ curl.exe -fsS http://localhost:5173/api/mountains/gwanaksan/trails
 
 `GET /api/mountains/{mountainId}/trails`는 `application/geo+json`으로 WGS84 선형 도형과 구간 정보를 반환한다. 구간 ID는 문자열이고 길이는 미터다. 존재하는 산에 등산로가 없으면 빈 FeatureCollection을 반환하며 산 ID 자체가 없으면 404를 반환한다. 관악산 원천 자료 기준일은 2016-12-31이다.
 
+### 관악산 NDVI 원천자료 검수
+
+두 TIFF를 `data/ndvi/gwanaksan/`에 두고 저장소 루트에서 실행한다. Python 검수 환경은 3.13에서 확인했다. 별도 시스템 GIS 설치의 `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA`가 Python 환경으로 상속되면 wheel에 포함된 데이터와 충돌할 수 있다.
+
+```powershell
+New-Item -ItemType Directory -Force data/verification/00-base | Out-Null
+curl.exe -fsS http://localhost:5173/api/mountains/gwanaksan/trails -o data/verification/00-base/gwanaksan-trails.geojson
+python -m venv data/verification/ndvi-venv
+$auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
+& $auditPython -m pip install -r analysis/requirements-ndvi-audit.txt
+Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContinue
+& $auditPython -m analysis.ndvi_audit `
+  --mountain-id gwanaksan --source-version 2016-12-31-gwanaksan-v1 `
+  --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif --observed-on 2025-07-10 `
+  --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif --observed-on 2026-01-08 `
+  --quality-mask-status unknown `
+  --quality-mask-evidence "gwanaksan_NDVI_zones_QGIS_bundle.zip#README_QGIS_guide.txt; SHA-256 2bbf9962752fc0c131e708a1f2b5baf22ba0bccd379c31bd59bc9e8a792f7479; both dates are named and the note says cloud/shadow masks were not applied, but the guide does not link its output to these TIFF checksums" `
+  --trails data/verification/00-base/gwanaksan-trails.geojson --out data/verification/01-ndvi-audit
+```
+
+영상별 `asset.json`에 원본 체크섬·격자·표본을, `segment-coverage.csv`에 구간별 포함 여부를 기록한다. `coverage-summary.json`에는 영상별 ID 집합과 공통 완전 포함 집합의 여집합을 기록한다. 포함 여부는 영상 외곽과의 기하 관계이며 구름·그림자 품질은 제작 증빙 확인 전까지 `unknown`이다.
+
+00번 Compose 검증 기록과 구간 기준 목록은 `data/verification/00-base/`에 저장했다. 커밋 `1572ece`와 PostGIS `17-3.5`로 빈 DB에서 291개를 적재했고 길이 합계는 99,819.69m였다. 재적재의 신규·중복 행은 각각 0건이었고 DB 및 API의 구간 ID가 유지됐다.
+
+01번에서 두 영상 모두 완전 포함 272개, 부분 포함 7개, 비포함 12개였으며 분류별 구간 ID도 일치했다. 기존 19개는 두 영상의 공통 완전 포함 집합에서 빠진 구간으로 ID는 15, 138, 143, 145, 147, 148, 149, 153, 163, 164, 165, 166, 167, 168, 169, 171, 178, 179, 180이다. 여름 영상에는 NoData 픽셀이 없고 겨울 영상에는 1개가 있다. 원본 수치가 0인 픽셀은 여름 86개, 겨울 190개다.
+
+QGIS 검수 묶음의 `README_QGIS_guide.txt`에는 해당 두 관측일의 NDVI에 구름·그림자 마스크를 적용하지 않았다고 기록되어 있다. 묶음 파일 SHA-256은 검수 출력 manifest의 품질 증빙에 저장한다. 안내 문서에는 원본 TIFF 파일명이나 체크섬이 없어 정확히 이 두 TIFF에 연결되는지는 확인되지 않았다. 따라서 manifest의 `quality_mask_status`는 `unknown`으로 유지한다.
+
 ### 로컬 검사
 
 호스트에서 직접 검사할 경우 Node.js 22.12 이상인 22.x, `frontend/package.json`에 명시된 pnpm, JDK 17을 사용한다.
