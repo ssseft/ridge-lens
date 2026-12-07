@@ -1,10 +1,6 @@
-import Map from 'ol/Map';
-import View from 'ol/View';
-import { defaults as defaultControls } from 'ol/control/defaults';
-import TileLayer from 'ol/layer/Tile';
-import { fromLonLat } from 'ol/proj';
-import OSM from 'ol/source/OSM';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { TrailMap } from './TrailMap';
+import { type Trail, useTrails } from './trails';
 
 type Mountain = {
   id: string;
@@ -16,55 +12,38 @@ type Mountain = {
 type MountainList =
   { status: 'loading' | 'error' } | { status: 'ready'; mountains: Mountain[] };
 
-const initialCenter = fromLonLat([126.9639, 37.4453]);
+const lengthFormat = new Intl.NumberFormat('ko-KR', {
+  maximumFractionDigits: 1,
+  style: 'unit',
+  unit: 'meter',
+  unitDisplay: 'short',
+});
 
-function TrailMap({ mountain }: { mountain: Mountain | undefined }) {
-  const target = useRef<HTMLDivElement>(null);
-  const view = useRef<View | null>(null);
-
-  useEffect(() => {
-    if (!target.current) return;
-
-    const mapView = new View({ center: initialCenter, zoom: 13 });
-    view.current = mapView;
-    const map = new Map({
-      target: target.current,
-      layers: [new TileLayer({ source: new OSM() })],
-      view: mapView,
-      controls: defaultControls({ attributionOptions: { collapsible: false } }),
-    });
-
-    return () => {
-      map.dispose();
-      view.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!mountain) return;
-    view.current?.animate({
-      center: fromLonLat([mountain.longitude, mountain.latitude]),
-      zoom: 14,
-      duration: 300,
-    });
-  }, [mountain]);
-
+function TrailDetails({ trail }: { trail: Trail }) {
+  const { name, lengthM, difficulty, surface, sourceReferenceDate } =
+    trail.properties;
   return (
-    <section className="map-shell" aria-label="산행 지도">
-      <div
-        className="map"
-        ref={target}
-        role="region"
-        aria-label="OpenStreetMap 배경지도"
-        tabIndex={0}
-      />
+    <section className="trail-details" aria-labelledby="trail-name">
+      <h2 id="trail-name">{name ?? `구간 ${trail.id}`}</h2>
+      <dl>
+        <dt>길이</dt>
+        <dd>{lengthFormat.format(lengthM)}</dd>
+        <dt>난이도</dt>
+        <dd>{difficulty ?? '자료 없음'}</dd>
+        <dt>노면</dt>
+        <dd>{surface ?? '자료 없음'}</dd>
+        <dt>자료 기준일</dt>
+        <dd>{sourceReferenceDate ?? '자료 없음'}</dd>
+      </dl>
     </section>
   );
 }
 
 export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
-  const [selectedId, setSelectedId] = useState('');
+  const [selection, setSelection] = useState<{ id: string }>();
+  const [selectedTrailId, setSelectedTrailId] = useState<string>();
+  const trails = useTrails(selection);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,10 +57,9 @@ export function App() {
         const mountains: Mountain[] = await response.json();
         if (controller.signal.aborted) return;
         setList({ status: 'ready', mountains });
-        setSelectedId(
-          (mountains.find(({ id }) => id === 'gwanaksan') ?? mountains[0])
-            ?.id ?? '',
-        );
+        const initialMountain =
+          mountains.find(({ id }) => id === 'gwanaksan') ?? mountains[0];
+        if (initialMountain) setSelection({ id: initialMountain.id });
       } catch {
         if (!controller.signal.aborted) setList({ status: 'error' });
       }
@@ -92,7 +70,22 @@ export function App() {
   }, []);
 
   const mountains = list.status === 'ready' ? list.mountains : [];
-  const mountain = mountains.find(({ id }) => id === selectedId);
+  const mountain = mountains.find(({ id }) => id === selection?.id);
+  const collection = trails?.status === 'ready' ? trails.collection : undefined;
+  const selectedTrail = collection?.features.find(
+    ({ id }) => id === selectedTrailId,
+  );
+  const trailStatus = !mountain
+    ? ''
+    : !trails
+      ? '등산로를 불러오는 중입니다.'
+      : trails.status === 'error'
+        ? '등산로를 불러오지 못했습니다.'
+        : trails.collection.features.length === 0
+          ? '등록된 등산로가 없습니다.'
+          : selectedTrail
+            ? ''
+            : '지도에서 등산로를 선택하면 구간 정보를 볼 수 있습니다.';
   const status = {
     loading: '산 목록을 불러오는 중입니다.',
     error: '산 목록을 불러오지 못했습니다.',
@@ -112,8 +105,11 @@ export function App() {
           <div className="select-wrap">
             <select
               id="mountain"
-              value={selectedId}
-              onChange={(event) => setSelectedId(event.target.value)}
+              value={selection?.id ?? ''}
+              onChange={(event) => {
+                setSelection({ id: event.target.value });
+                setSelectedTrailId(undefined);
+              }}
               disabled={mountains.length === 0}
               aria-describedby="mountain-status"
             >
@@ -133,8 +129,17 @@ export function App() {
           <label htmlFor="hike-time">산행 일시</label>
           <input id="hike-time" type="datetime-local" />
         </div>
+        <div className="status" role="status">
+          {trailStatus}
+        </div>
+        {selectedTrail && <TrailDetails trail={selectedTrail} />}
       </aside>
-      <TrailMap mountain={mountain} />
+      <TrailMap
+        mountain={mountain}
+        collection={collection}
+        selectedId={selectedTrail?.id}
+        onSelect={setSelectedTrailId}
+      />
     </main>
   );
 }
