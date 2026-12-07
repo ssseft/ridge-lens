@@ -31,7 +31,8 @@ public class RasterAssetController {
 
   @GetMapping("/api/mountains/{mountainId}/raster-assets")
   public List<RasterAsset> list(@PathVariable String mountainId, @RequestParam(defaultValue = "NDVI") String type) {
-    if (!jdbc.query("SELECT id FROM mountains WHERE id = ?", rs -> rs.next(), mountainId)) {
+    if (jdbc.queryForList("SELECT id FROM mountains WHERE id = ?", String.class, mountainId)
+        .isEmpty()) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Mountain not found");
     }
     return jdbc.query(
