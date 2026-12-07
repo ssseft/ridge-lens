@@ -1,6 +1,10 @@
 spring:
   application:
     name: ridge-lens
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   datasource:
     url: ${RIDGELENS_DB_URL}
     username: ${RIDGELENS_DB_USER}

@@ -49,6 +49,20 @@ curl.exe -fsS http://localhost:5173/api/mountains/gwanaksan/trails
 
 ### 관악산 NDVI 원천자료 검수
 
+### 래스터 자료 등록 및 조회 (03)
+
+Flyway V5 적용 후 백엔드에 multipart로 manifest와 TIFF를 등록한다. manifest는 01번 검수 산출물의 `asset.json`이다. 두 영상은 아래처럼 등록하며, 같은 자료를 다시 등록하면 기존 ID를 반환한다. 동일한 자료 키에 다른 체크섬을 등록하면 409 충돌이다. 파일은 체크섬 기반 경로로 보관하고 DB에는 내부 상대 키만 저장한다.
+
+```powershell
+$auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
+& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2025-07-10-ca83fe3d8f7582a8/asset.json --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif
+& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2026-01-08-84919b2acfce2494/asset.json --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif
+curl.exe -fsS "http://localhost:5173/api/mountains/gwanaksan/raster-assets?type=NDVI"
+curl.exe -i -H "Range: bytes=0-1023" http://localhost:5173/api/raster-assets/<asset-uuid>/content
+```
+
+산별 목록은 내부 경로나 체크섬을 노출하지 않는다. 콘텐츠 요청은 자산 UUID로 저장 파일을 찾아 Range 응답을 지원한다. 기존 NDVI 지도용 정적 COG 경로는 별도로 유지된다.
+
 두 TIFF를 `data/ndvi/gwanaksan/`에 두고 저장소 루트에서 실행한다. Python 검수 환경은 3.13에서 확인했다. 별도 시스템 GIS 설치의 `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA`가 Python 환경으로 상속되면 wheel에 포함된 데이터와 충돌할 수 있다.
 
 ```powershell
