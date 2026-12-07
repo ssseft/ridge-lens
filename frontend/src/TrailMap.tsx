@@ -3,8 +3,10 @@ import View from 'ol/View';
 import { defaults as defaultControls } from 'ol/control/defaults';
 import GeoJSON from 'ol/format/GeoJSON';
 import TileLayer from 'ol/layer/Tile';
+import WebGLTileLayer from 'ol/layer/WebGLTile';
 import VectorLayer from 'ol/layer/Vector';
 import { fromLonLat } from 'ol/proj';
+import GeoTIFF from 'ol/source/GeoTIFF';
 import OSM from 'ol/source/OSM';
 import VectorSource from 'ol/source/Vector';
 import Stroke from 'ol/style/Stroke';
@@ -22,9 +24,10 @@ const selectedStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 9 }), zIndex: 1 }),
   new Style({ stroke: new Stroke({ color: '#bc4c09', width: 6 }), zIndex: 2 }),
 ];
+const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 
 type TrailMapProps = {
-  mountain: { longitude: number; latitude: number } | undefined;
+  mountain: { id: string; longitude: number; latitude: number } | undefined;
   collection: TrailCollection | undefined;
   selectedId: string | undefined;
   onSelect: (id: string | undefined) => void;
@@ -37,15 +40,51 @@ export function TrailMap({
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
-  const layers = useRef<{ map: Map; source: VectorSource } | null>(null);
+  const layers = useRef<{
+    map: Map;
+    source: VectorSource;
+    ndviLayer: WebGLTileLayer;
+  } | null>(null);
 
   useEffect(() => {
     if (!target.current) return;
     const source = new VectorSource({ wrapX: false });
     const trailLayer = new VectorLayer({ source, style: trailStyle });
+    const ndviLayer = new WebGLTileLayer({
+      source: new GeoTIFF({
+        sources: [
+          {
+            url: '/ndvi/gwanaksan-summer-2025-07-10.tif',
+            bands: [1],
+            nodata: -9999,
+          },
+        ],
+        normalize: false,
+        interpolate: false,
+        transition: 0,
+      }),
+      style: {
+        color: [
+          'interpolate',
+          ['linear'],
+          ['band', 1],
+          -1,
+          ndviColors[0],
+          -0.5,
+          ndviColors[1],
+          0,
+          ndviColors[2],
+          0.5,
+          ndviColors[3],
+          1,
+          ndviColors[4],
+        ],
+      },
+      visible: false,
+    });
     const map = new Map({
       target: target.current,
-      layers: [new TileLayer({ source: new OSM() }), trailLayer],
+      layers: [new TileLayer({ source: new OSM() }), ndviLayer, trailLayer],
       view: new View({
         center: initialCenter,
         zoom: 13,
@@ -53,7 +92,7 @@ export function TrailMap({
       }),
       controls: defaultControls({ attributionOptions: { collapsible: false } }),
     });
-    layers.current = { map, source };
+    layers.current = { map, source, ndviLayer };
 
     map.on('singleclick', (event) => {
       const id = map.forEachFeatureAtPixel(
@@ -73,10 +112,11 @@ export function TrailMap({
   useEffect(() => {
     const current = layers.current;
     if (!current) return;
-    const { map, source } = current;
+    const { map, source, ndviLayer } = current;
     const view = map.getView();
     view.cancelAnimations();
     source.clear(true);
+    ndviLayer.setVisible(mountain?.id === 'gwanaksan');
     if (!mountain) return;
 
     if (collection?.features.length) {
@@ -106,15 +146,29 @@ export function TrailMap({
     return () => feature.setStyle(undefined);
   }, [collection, selectedId]);
 
+  const showNdvi = mountain?.id === 'gwanaksan';
+
   return (
     <section className="map-shell" aria-label="산행 지도">
       <div
         className="map"
         ref={target}
         role="region"
-        aria-label="OpenStreetMap 등산로 지도"
+        aria-label="OpenStreetMap, NDVI 및 등산로 지도"
         tabIndex={0}
       />
+      {showNdvi && (
+        <aside className="map-legend" aria-label="NDVI 범례">
+          <strong>여름 NDVI · 2025.07.10</strong>
+          <span className="map-legend-caption">식생지수 · NoData 투명</span>
+          <div className="ndvi-ramp" aria-hidden="true" />
+          <div className="ndvi-labels" aria-hidden="true">
+            <span>-1</span>
+            <span>0</span>
+            <span>1</span>
+          </div>
+        </aside>
+      )}
     </section>
   );
 }
