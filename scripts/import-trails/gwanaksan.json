@@ -1,0 +1,14 @@
+{
+  "mountain_id": "gwanaksan",
+  "source_dataset": "forest-trails",
+  "source_version": "2016-12-31-gwanaksan-v1",
+  "encoding": "CP949",
+  "bounds": [126.88, 37.37, 127.02, 37.51],
+  "archives": {
+    "116200201": "116200201 (3).zip",
+    "116200604": "116200604.zip",
+    "116200704": "116200704.zip",
+    "116200804": "116200804.zip",
+    "116200904": "116200904.zip"
+  }
+}

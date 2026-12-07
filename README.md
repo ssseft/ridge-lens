@@ -15,7 +15,7 @@ docker compose ps
 
 - 화면은 [http://localhost:5173](http://localhost:5173)에서 열 수 있다. 기본 배경지도는 OpenStreetMap이며, 브라우저에서 타일 서버에 연결할 수 있어야 한다.
 - 산 목록은 Vite 프록시를 거쳐 [http://localhost:5173/api/mountains](http://localhost:5173/api/mountains)에서 조회한다. 처음 생성한 DB에는 Flyway가 관악산을 등록한다. 산이 없는 DB에서 API는 `[]`를 반환하며 화면에는 ‘등록된 산이 없습니다.’가 표시된다.
-- 산을 추가하려면 `mountains` 테이블에 고유 ID, 표시 이름, WGS84 경도·위도를 등록한다. 화면은 API의 목록을 읽고 선택한 산의 좌표로 이동한다.
+- 산을 추가하려면 `mountains` 테이블에 고유 ID, 표시 이름, WGS84 경도·위도를 등록한다. 등산로가 등록되면 화면은 선택한 산의 전체 구간을 지도에 맞춘다. 등산로가 비어 있으면 산 대표 좌표를 표시한다.
 - 화면과 API 포트를 변경하려면 `.env`의 `FRONTEND_PORT`를 수정한다. Compose 네트워크의 백엔드와 DB는 내부에서 통신한다.
 - Windows에서 `docker` 명령을 찾을 수 없으면 Docker Desktop 설치 경로의 `resources\bin`을 PowerShell의 `$env:Path`에 추가한다.
 
@@ -26,6 +26,26 @@ docker compose down
 ```
 
 `docker compose down`은 컨테이너와 네트워크를 정리하고 DB 볼륨은 유지한다. 원본 GIS 자료는 Git에서 제외되는 루트 `data/`에 둔다.
+
+### 관악산 등산로 적재
+
+Flyway 적용이 끝난 뒤 저장소 루트에서 실행한다. 호스트에 Python 3.11 이상과 GDAL 3.9.2의 `ogrinfo`, `ogr2ogr`를 준비해 PATH에 추가한다. PostgreSQL 접속은 기존 Compose의 `db` 서비스에 포함된 `psql`을 사용한다. 별도 적재 컨테이너나 공개 DB 포트는 필요 없다.
+
+1. `data/trails/gwanaksan/`에 `116200201 (3).zip`, `116200604.zip`, `116200704.zip`, `116200804.zip`, `116200904.zip`을 둔다. ZIP마다 선형 SHP와 같은 이름의 SHX, DBF, PRJ가 필요하다.
+2. 아래 첫 명령으로 SHA-256, 원천 필드·CRS·인코딩, 코드별 건수와 길이·좌표 범위를 확인한다. 이 명령은 DB 트랜잭션을 롤백한다.
+3. 확인 뒤 두 번째 명령을 실행한다. 최초 적재는 코드 순서대로 119, 18, 43, 87, 24개이며 합계는 291개다. 동일 자료 재실행 시 삽입 건수는 0이고 기존 구간 ID가 유지된다.
+
+```powershell
+python -X utf8 scripts/import-trails/import_trails.py --manifest scripts/import-trails/gwanaksan.json --input-dir data/trails/gwanaksan --dry-run
+python -X utf8 scripts/import-trails/import_trails.py --manifest scripts/import-trails/gwanaksan.json --input-dir data/trails/gwanaksan
+curl.exe -fsS http://localhost:5173/api/mountains/gwanaksan/trails
+```
+
+이미 별도로 Flyway를 실행한 로컬 DB에는 `--native-psql`을 사용한다. PATH의 `psql`은 표준 libpq 연결 설정(`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, 필요 시 `PGPASSFILE`)을 따른다.
+
+추가 산은 `mountains` 등록 후 별도 JSON 설정을 작성한다. 설정에는 서비스 산 ID, 원천 자료셋 키와 버전, DBF 인코딩, 예상 WGS84 범위([서, 남, 동, 북]), 필수 원천 코드별 ZIP 파일명을 넣는다. 적재기는 원천 코드와 파일 목록을 확인하고 PRJ 정의로 좌표를 변환한다. 산별 한 자료셋·버전을 적재하며 같은 키의 도형이나 속성이 바뀌거나 다른 버전이 들어오면 전체 실행을 실패 처리한다. 구간 ID는 후속 NDVI 관측, 일조 모의 및 기상 유효 시각별 분석 결과를 연결할 때 사용한다.
+
+`GET /api/mountains/{mountainId}/trails`는 `application/geo+json`으로 WGS84 선형 도형과 구간 정보를 반환한다. 구간 ID는 문자열이고 길이는 미터다. 존재하는 산에 등산로가 없으면 빈 FeatureCollection을 반환하며 산 ID 자체가 없으면 404를 반환한다. 관악산 원천 자료 기준일은 2016-12-31이다.
 
 ### 로컬 검사
 
@@ -47,7 +67,7 @@ Pop-Location
 
 포맷을 적용하려면 프런트엔드에서 `pnpm format`, 백엔드에서 `.\gradlew.bat spotlessApply`를 실행한다.
 
-이번 로컬 개발 구성에서는 OpenLayers 배경지도, DB에 연결된 산 선택, 산행 일시 입력을 제공한다. 등산로와 NDVI 적재, 결빙과 열 노출 계산은 후속 작업이다.
+현재 화면은 OpenLayers 배경지도, 산 선택, 등산로와 구간 기본정보, 산행 일시 입력을 제공한다. NDVI 적재와 결빙·열 노출 계산은 후속 작업이다.
 
 ## 이용 흐름
 
@@ -56,18 +76,16 @@ Pop-Location
 3. **등산로 구간 비교** — 지도에서 같은 산의 구간별 예상 결빙 가능성과 열 노출 정도를 비교한다. 예를 들어 초봄의 추운 아침에는 결빙 가능성을, 늦가을의 더운 오후에는 열 노출을 우선 표시한다.
 4. **판단 근거 확인** — 구간을 누르면 해당 시간대의 예상 일조, 기상 조건, 사용한 자료의 기준 시각을 확인한다. 비교할 자료가 부족한 구간에는 ‘자료 부족’을 표시한다.
 
-## 첫 구현 범위
+## 후속 식생 자료
 
-산 목록에서 관악산을 선택하면 해당 산의 등산로와 계절별 식생 자료가 지도에 표시된다. 화면과 데이터 조회는 처음부터 산 ID를 기준으로 구성한다. 새 산의 경계, 등산로, 관측 자료를 등록하면 같은 화면에서 선택할 수 있도록 한다.
-
-관악산의 첫 지도에는 산림청 등산로 SHP와 아래 두 Sentinel-2 L2A 기반 NDVI GeoTIFF를 사용한다. 파일의 날짜는 위성 관측일이며, 사용자가 선택하는 산행 일시와 구분해 표시한다.
+관악산의 후속 식생 표출에는 아래 두 Sentinel-2 L2A 기반 NDVI GeoTIFF를 사용할 예정이다. 파일의 날짜는 위성 관측일이며, 사용자가 선택하는 산행 일시와 구분한다.
 
 | 관측일 | 파일 |
 | --- | --- |
 | 2025-07-10 | `summer_NDVI_2025-07-10.tif` |
 | 2026-01-08 | `winter_NDVI_2026-01-08.tif` |
 
-두 영상은 EPSG:32652의 단일 밴드 Float32 자료다. 지도에는 공통 NDVI 범례를 적용하고 결측값(-9999)은 투명하게 표시한다.
+두 영상은 EPSG:32652의 단일 밴드 Float32 자료다. 후속 표출 시 공통 NDVI 범례를 적용하고 결측값(-9999)은 투명하게 표시할 예정이다.
 
 ## 안내 기능 개발 순서
 

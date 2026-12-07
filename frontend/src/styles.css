@@ -102,6 +102,35 @@ h1 {
 .status:empty {
   display: none;
 }
+
+.trail-details {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.trail-details h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.trail-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.trail-details dt {
+  color: #43574c;
+}
+
+.trail-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .map-shell {
   display: grid;
   background: #dce8dc;
