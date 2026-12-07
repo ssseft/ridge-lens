@@ -176,7 +176,16 @@ def write_json(path, document):
         output.write("\n")
 
 
-def audit(rasters, observed_on, trails_path, mountain_id, source_version, out):
+def audit(
+    rasters,
+    observed_on,
+    trails_path,
+    mountain_id,
+    source_version,
+    out,
+    quality_mask_status,
+    quality_mask_evidence,
+):
     trails = read_trails(trails_path, mountain_id)
     results = {}
     common_full = set(trails)
@@ -205,6 +214,8 @@ def audit(rasters, observed_on, trails_path, mountain_id, source_version, out):
             observed_on=observed.isoformat(),
             mountain_id=mountain_id,
             source_version=source_version,
+            quality_mask_status=quality_mask_status,
+            quality_mask_evidence=quality_mask_evidence,
             coverage_counts=counts,
         )
         write_json(directory / "asset.json", metadata)
@@ -233,13 +244,26 @@ def main():
     parser.add_argument("--trails", type=Path, required=True)
     parser.add_argument("--mountain-id", required=True)
     parser.add_argument("--source-version")
+    parser.add_argument(
+        "--quality-mask-status",
+        choices=("unknown", "not_applied", "applied"),
+        default="unknown",
+    )
+    parser.add_argument("--quality-mask-evidence")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if len(args.raster) != len(args.observed_on):
         parser.error("provide one --observed-on per --raster in the same order")
     try:
         summary = audit(
-            args.raster, args.observed_on, args.trails, args.mountain_id, args.source_version, args.out
+            args.raster,
+            args.observed_on,
+            args.trails,
+            args.mountain_id,
+            args.source_version,
+            args.out,
+            args.quality_mask_status,
+            args.quality_mask_evidence,
         )
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"NDVI audit failed: {error}\n")

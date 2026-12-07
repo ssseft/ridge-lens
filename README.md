@@ -62,6 +62,8 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
   --mountain-id gwanaksan --source-version 2016-12-31-gwanaksan-v1 `
   --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif --observed-on 2025-07-10 `
   --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif --observed-on 2026-01-08 `
+  --quality-mask-status unknown `
+  --quality-mask-evidence "gwanaksan_NDVI_zones_QGIS_bundle.zip#README_QGIS_guide.txt; SHA-256 2bbf9962752fc0c131e708a1f2b5baf22ba0bccd379c31bd59bc9e8a792f7479; both dates are named and the note says cloud/shadow masks were not applied, but the guide does not link its output to these TIFF checksums" `
   --trails data/verification/00-base/gwanaksan-trails.geojson --out data/verification/01-ndvi-audit
 ```
 
@@ -69,7 +71,9 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 
 00번 Compose 검증 기록과 구간 기준 목록은 `data/verification/00-base/`에 저장했다. 커밋 `1572ece`와 PostGIS `17-3.5`로 빈 DB에서 291개를 적재했고 길이 합계는 99,819.69m였다. 재적재의 신규·중복 행은 각각 0건이었고 DB 및 API의 구간 ID가 유지됐다.
 
-01번에서 두 영상 모두 완전 포함 272개, 부분 포함 7개, 비포함 12개였으며 분류별 구간 ID도 일치했다. 기존 19개는 두 영상의 공통 완전 포함 집합에서 빠진 구간이다. 여름 영상에는 NoData 픽셀이 없고 겨울 영상에는 1개가 있다. 원본 수치가 0인 픽셀은 여름 86개, 겨울 190개다.
+01번에서 두 영상 모두 완전 포함 272개, 부분 포함 7개, 비포함 12개였으며 분류별 구간 ID도 일치했다. 기존 19개는 두 영상의 공통 완전 포함 집합에서 빠진 구간으로 ID는 15, 138, 143, 145, 147, 148, 149, 153, 163, 164, 165, 166, 167, 168, 169, 171, 178, 179, 180이다. 여름 영상에는 NoData 픽셀이 없고 겨울 영상에는 1개가 있다. 원본 수치가 0인 픽셀은 여름 86개, 겨울 190개다.
+
+QGIS 검수 묶음의 `README_QGIS_guide.txt`에는 해당 두 관측일의 NDVI에 구름·그림자 마스크를 적용하지 않았다고 기록되어 있다. 묶음 파일 SHA-256은 검수 출력 manifest의 품질 증빙에 저장한다. 안내 문서에는 원본 TIFF 파일명이나 체크섬이 없어 정확히 이 두 TIFF에 연결되는지는 확인되지 않았다. 따라서 manifest의 `quality_mask_status`는 `unknown`으로 유지한다.
 
 ### 로컬 검사
 
