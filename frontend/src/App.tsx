@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { observationLabel, useRasterAssets } from './rasterAssets';
 import { SegmentNdviDetails } from './SegmentNdvi';
+import { useSunlight } from './sunlight';
 import { TrailMap } from './TrailMap';
 import { type Trail, useTrails } from './trails';
 
@@ -13,6 +14,10 @@ type Mountain = {
 
 type MountainList =
   { status: 'loading' | 'error' } | { status: 'ready'; mountains: Mountain[] };
+
+const hikeHours = Array.from({ length: 24 }, (_, hour) =>
+  String(hour).padStart(2, '0'),
+);
 
 const lengthFormat = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
@@ -60,6 +65,10 @@ export function App() {
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
+  const [hikeDate, setHikeDate] = useState('');
+  const [hikeHour, setHikeHour] = useState('');
+  const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
+  const sunlight = useSunlight(selection?.id, hikeTime);
   const trails = useTrails(selection);
   const rasterAssets = useRasterAssets(selection);
 
@@ -106,6 +115,8 @@ export function App() {
   const selectedTrail = collection?.features.find(
     ({ id }) => id === selectedTrailId,
   );
+  const segmentSun =
+    selectedTrail && sunlight?.data?.segments[selectedTrail.id];
   const trailStatus = !mountain
     ? ''
     : !trails
@@ -158,8 +169,43 @@ export function App() {
           </div>
         </div>
         <div className="field">
-          <label htmlFor="hike-time">산행 일시</label>
-          <input id="hike-time" type="datetime-local" />
+          <label htmlFor="hike-date">산행 날짜 (한국시간)</label>
+          <input
+            id="hike-date"
+            type="date"
+            value={hikeDate}
+            onChange={(event) => setHikeDate(event.target.value)}
+            disabled={!mountain}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="hike-time">산행 시작 시각 (한국시간)</label>
+          <div className="select-wrap">
+            <select
+              id="hike-time"
+              value={hikeHour}
+              onChange={(event) => setHikeHour(event.target.value)}
+              disabled={!mountain}
+            >
+              <option value="">정시 선택</option>
+              {hikeHours.map((hour) => (
+                <option key={hour} value={hour}>
+                  {hour}:00
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="status" role="status">
+            {mountain &&
+              hikeTime &&
+              (sunlight === undefined
+                ? '잠재 일조 결과를 불러오는 중입니다.'
+                : !sunlight.data
+                  ? '잠재 일조 결과를 불러오지 못했습니다.'
+                  : !sunlight.data.analysisId
+                    ? '이 시간대의 모의 결과가 없습니다.'
+                    : `${sunlight.data.from.slice(0, 16).replace('T', ' ')} ~ ${sunlight.data.to.slice(11, 16)} · 한국시간`)}
+          </div>
         </div>
         <div className="field">
           <label htmlFor="ndvi-observation">NDVI 관측</label>
@@ -187,10 +233,28 @@ export function App() {
           {trailStatus}
         </div>
         {selectedTrail && (
-          <TrailDetails
-            trail={selectedTrail}
-            assetId={selectedAsset?.assetId}
-          />
+          <>
+            <TrailDetails
+              trail={selectedTrail}
+              assetId={selectedAsset?.assetId}
+            />
+            {segmentSun && (
+              <section
+                className="trail-details"
+                data-analysis-id={sunlight.data?.analysisId}
+              >
+                <h2>잠재 직사 일조</h2>
+                <p>
+                  {segmentSun.meanSunMinutes === null
+                    ? '이 구간의 유효 셀이 없습니다.'
+                    : `평균 ${segmentSun.meanSunMinutes.toFixed(1)}분`}
+                </p>
+                {segmentSun.coverage !== null && (
+                  <p>유효 셀 {(segmentSun.coverage * 100).toFixed(1)}%</p>
+                )}
+              </section>
+            )}
+          </>
         )}
       </aside>
       <TrailMap
@@ -198,6 +262,7 @@ export function App() {
         collection={collection}
         selectedId={selectedTrail?.id}
         rasterAsset={selectedAsset}
+        sunlight={sunlight?.data}
         onSelect={setSelectedTrailId}
       />
     </main>

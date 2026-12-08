@@ -164,3 +164,38 @@ Pop-Location
 1. **산 선택과 지도** — React, TypeScript, OpenLayers로 산 선택부터 등산로 구간 선택까지 구현한다. 관악산 데이터로 지도 좌표와 원본 픽셀 값을 검증한다.
 2. **산행 시점별 구간 비교** — 지형으로 계산한 시간대별 잠재 일조에 기온, 최근 강수·적설 등 기상 자료를 결합한다. NDVI는 식생을 설명하는 보조 자료로 사용한다. 초기 결과는 구간 간 상대 지표로 제공하고, 결빙 확률(%)은 실제 노면 관측과 비교해 확률값을 검증한 뒤 도입한다. 열 노출 역시 그늘과 기상 조건을 이용한 추정으로 표시한다.
 3. **대상 산 및 자료 확대** — 산별 자료를 추가하고, Sentinel-2 L2A 영상의 검색·품질 확인·갱신을 자동화한다. 산행 시점별 안내에는 위성 관측일과 기상 자료의 적용 시간대를 각각 기록한다.
+
+
+## 잠재 직사 일조 분석 (07–10)
+
+기존 Python 분석 가상환경에서 `python -m pip install -r analysis/requirements-sunlight.txt`를 실행한다.
+산별 등산로 API의 EPSG:4326 GeoJSON을 파일로 저장하고, 07과 10에 같은 파일을 사용한다.
+DSM 목록은 아래와 같은 JSON 배열이며 경로는 목록 파일 기준이다. 타일별 출처·배포 버전·높이 단위·수직 기준을 적는다.
+
+```json
+[
+  {"path":"tile-west.tif","source":"Copernicus GLO-30","version":"배포 버전","heightUnit":"m","verticalDatum":"EGM2008"},
+  {"path":"tile-east.tif","source":"Copernicus GLO-30","version":"배포 버전","heightUnit":"m","verticalDatum":"EGM2008"}
+]
+```
+
+```powershell
+python -m analysis.terrain_input --mountain-id gwanaksan --trails data/trails.geojson --tiles data/tiles.json --crs EPSG:32652 --out data/grid
+python -m analysis.terrain --grid-manifest data/grid/grid.json --out data/terrain-cache
+python -m analysis.sunlight --terrain-manifest data/terrain-cache/<terrain-version>/terrain.json --start 2026-01-08T00:00:00+09:00 --end 2026-01-09T00:00:00+09:00 --out data/simulation
+python -m analysis.segment_sunlight --sunlight-manifest data/simulation/<analysis-id>/sunlight.json --trails data/trails.geojson --out data/segment-sunlight --store
+```
+
+07은 `aoi.geojson`, `dsm.tif`, `grid.json`을 생성한다. 외곽 AOI 픽셀의 커버리지가
+완전해야 08 캐시를 생성할 수 있다. 08은 가림각을 2° 간격으로 최대 10 km까지 계산한다.
+09는 한국시간 정시 경계의 버킷과 요청 구간 합계 GeoTIFF를 생성한다. 밴드는 순서대로 전체
+유효 조건의 일조 분, 확인된 일조 분, 유효 분이다. 전체 유효 일조는 시간 중 일부가 미확인일
+때 NoData이며, 지형 데이터가 있는 야간 셀은 0분이다. 구름과 실제 노면 상태는 별도 자료다.
+
+10은 시간대 전체가 유효한 셀의 공간 평균과 전체 버퍼 중심 픽셀 대비 유효 셀 비율을 저장한다.
+`--store`는 Compose PostGIS 적재를 수행한다. 오프라인 검산은 이 옵션을 생략한다.
+API는 `/api/mountains/{mountainId}/trails/sunlight` 및
+`/api/mountains/{mountainId}/trails/{segmentId}/sunlight`이며
+`from`, `to`에 시간대 오프셋이 있는 ISO 8601 값을 전달한다.
+저장된 시작과 끝 시각이 정확히 일치하는 결과를 조회한다. 지도에서 선택한 산행 시각부터
+한 시간의 결과를 표시하며 NDVI 관측일은 독립적으로 선택할 수 있다.
