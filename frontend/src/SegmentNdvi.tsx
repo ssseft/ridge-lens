@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react';
+import { observationLabel } from './rasterAssets';
+
+const statusLabels = {
+  NOT_COMPUTED: '이 관측의 구간 통계가 아직 준비되지 않았습니다.',
+  OUTSIDE_RASTER: '이 구간은 관측 영상 범위 밖에 있습니다.',
+  NO_TARGET_PIXELS: '구간 버퍼에 대상 픽셀이 없습니다.',
+  NO_NUMERIC_PIXELS: '구간 버퍼에 NDVI 수치가 있는 픽셀이 없습니다.',
+  NO_QA_PASSED_PIXELS: '품질 검사를 통과한 픽셀이 없습니다.',
+  PROVISIONAL: '잠정 평균',
+  VERIFIED: '검증 평균',
+};
+
+type SegmentNdvi = {
+  assetId: string;
+  observedOn: string;
+  algorithmVersion: string | null;
+  mean: number | null;
+  numericRatio: number | null;
+  validRatio: number | null;
+  qualityStatus: string | null;
+  status: keyof typeof statusLabels;
+};
+
+const ndviFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
+const percentFormat = new Intl.NumberFormat('ko-KR', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+
+function useSegmentNdvi(
+  mountainId: string,
+  segmentId: string,
+  assetId: string,
+) {
+  const [result, setResult] = useState<SegmentNdvi | 'error'>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const mountain = encodeURIComponent(mountainId);
+    const segment = encodeURIComponent(segmentId);
+    const query = new URLSearchParams({ assetId });
+
+    async function load() {
+      try {
+        const response = await fetch(
+          `/api/mountains/${mountain}/trails/${segment}/ndvi?${query}`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) throw new Error('Segment NDVI request failed');
+        const stats: SegmentNdvi = await response.json();
+        if (stats.assetId !== assetId) throw new Error('Unexpected asset ID');
+        if (!controller.signal.aborted) setResult(stats);
+      } catch {
+        if (!controller.signal.aborted) setResult('error');
+      }
+    }
+
+    void load();
+    return () => controller.abort();
+  }, [mountainId, segmentId, assetId]);
+
+  return result;
+}
+
+export function SegmentNdviDetails({
+  mountainId,
+  segmentId,
+  assetId,
+}: {
+  mountainId: string;
+  segmentId: string;
+  assetId: string;
+}) {
+  const stats = useSegmentNdvi(mountainId, segmentId, assetId);
+  return (
+    <section aria-labelledby="segment-ndvi-title">
+      <h3 id="segment-ndvi-title">구간 NDVI</h3>
+      <div
+        role="status"
+        data-asset-id={stats && stats !== 'error' ? stats.assetId : undefined}
+      >
+        {stats == null ? (
+          '구간 NDVI를 불러오는 중입니다.'
+        ) : stats === 'error' ? (
+          '구간 NDVI를 불러오지 못했습니다.'
+        ) : (
+          <>
+            <dl>
+              <dt>관측일</dt>
+              <dd>{observationLabel(stats.observedOn)}</dd>
+              {stats.mean != null && (
+                <>
+                  <dt>{statusLabels[stats.status]}</dt>
+                  <dd>{ndviFormat.format(stats.mean)}</dd>
+                </>
+              )}
+              {stats.numericRatio != null && (
+                <>
+                  <dt>수치 존재 픽셀 비율</dt>
+                  <dd>{percentFormat.format(stats.numericRatio)}</dd>
+                </>
+              )}
+              {stats.validRatio != null && (
+                <>
+                  <dt>품질 검사 통과 비율</dt>
+                  <dd>{percentFormat.format(stats.validRatio)}</dd>
+                </>
+              )}
+            </dl>
+            {stats.mean == null && <p>{statusLabels[stats.status]}</p>}
+            {stats.qualityStatus != null &&
+              stats.qualityStatus.toLowerCase() === 'unknown' && (
+                <p>구름·그림자 마스크 미확인</p>
+              )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

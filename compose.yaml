@@ -26,6 +26,9 @@ services:
       RIDGELENS_DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-ridgelens}
       RIDGELENS_DB_USER: ${POSTGRES_USER:-ridgelens}
       RIDGELENS_DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      RIDGELENS_RASTER_DIR: /var/lib/ridgelens/rasters
+    volumes:
+      - raster-data:/var/lib/ridgelens/rasters
     depends_on:
       db:
         condition: service_healthy
@@ -55,3 +58,4 @@ services:
 
 volumes:
   postgis-data:
+  raster-data:

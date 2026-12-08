@@ -132,11 +132,54 @@ h1 {
 }
 
 .map-shell {
+  position: relative;
   display: grid;
   background: #dce8dc;
 }
 .map {
   min-width: 0;
+}
+.map-legend {
+  position: absolute;
+  z-index: 1;
+  top: 1rem;
+  right: 1rem;
+  width: min(16rem, calc(100% - 2rem));
+  padding: 0.75rem 0.875rem;
+  border: 1px solid rgb(32 45 39 / 15%);
+  border-radius: 0.625rem;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 2px 8px rgb(20 40 28 / 14%);
+  font-size: 0.8rem;
+}
+.map-legend strong,
+.map-legend-caption {
+  display: block;
+}
+.map-legend-caption {
+  margin-top: 0.2rem;
+  color: #43574c;
+  font-size: 0.75rem;
+}
+.ndvi-ramp {
+  height: 0.75rem;
+  margin-top: 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #8c2d04 0%,
+    #d95f0e 25%,
+    #f7f7f7 50%,
+    #78c679 75%,
+    #006837 100%
+  );
+}
+.ndvi-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  color: #43574c;
+  font-size: 0.7rem;
 }
 :focus-visible {
   outline: 2px solid #2f7250;

@@ -32,3 +32,7 @@ build/
 *.gdb/
 *.geojson
 *.zip
+
+# Public, derived raster required by the NDVI map; keep local source rasters ignored.
+!/frontend/public/ndvi/
+!/frontend/public/ndvi/*.tif

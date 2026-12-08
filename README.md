@@ -49,6 +49,20 @@ curl.exe -fsS http://localhost:5173/api/mountains/gwanaksan/trails
 
 ### 관악산 NDVI 원천자료 검수
 
+### 래스터 자료 등록 및 조회 (03)
+
+Flyway V5 적용 후 백엔드에 multipart로 manifest와 TIFF를 등록한다. manifest는 01번 검수 산출물의 `asset.json`이다. 두 영상은 아래처럼 등록하며, 같은 자료를 다시 등록하면 기존 ID를 반환한다. 동일한 자료 키에 다른 체크섬을 등록하면 409 충돌이다. 파일은 체크섬 기반 경로로 보관하고 DB에는 내부 상대 키만 저장한다.
+
+```powershell
+$auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
+& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2025-07-10-ca83fe3d8f7582a8/asset.json --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif
+& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2026-01-08-84919b2acfce2494/asset.json --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif
+curl.exe -fsS "http://localhost:5173/api/mountains/gwanaksan/raster-assets?type=NDVI"
+curl.exe -i -H "Range: bytes=0-1023" http://localhost:5173/api/raster-assets/<asset-uuid>/content
+```
+
+산별 목록은 내부 경로나 체크섬을 노출하지 않는다. 콘텐츠 요청은 자산 UUID로 저장 파일을 찾아 Range 응답을 지원한다. 기존 NDVI 지도용 정적 COG 경로는 별도로 유지된다.
+
 두 TIFF를 `data/ndvi/gwanaksan/`에 두고 저장소 루트에서 실행한다. Python 검수 환경은 3.13에서 확인했다. 별도 시스템 GIS 설치의 `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA`가 Python 환경으로 상속되면 wheel에 포함된 데이터와 충돌할 수 있다.
 
 ```powershell
@@ -74,6 +88,36 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 01번에서 두 영상 모두 완전 포함 272개, 부분 포함 7개, 비포함 12개였으며 분류별 구간 ID도 일치했다. 기존 19개는 두 영상의 공통 완전 포함 집합에서 빠진 구간으로 ID는 15, 138, 143, 145, 147, 148, 149, 153, 163, 164, 165, 166, 167, 168, 169, 171, 178, 179, 180이다. 여름 영상에는 NoData 픽셀이 없고 겨울 영상에는 1개가 있다. 원본 수치가 0인 픽셀은 여름 86개, 겨울 190개다.
 
 QGIS 검수 묶음의 `README_QGIS_guide.txt`에는 해당 두 관측일의 NDVI에 구름·그림자 마스크를 적용하지 않았다고 기록되어 있다. 묶음 파일 SHA-256은 검수 출력 manifest의 품질 증빙에 저장한다. 안내 문서에는 원본 TIFF 파일명이나 체크섬이 없어 정확히 이 두 TIFF에 연결되는지는 확인되지 않았다. 따라서 manifest의 `quality_mask_status`는 `unknown`으로 유지한다.
+
+### 구간별 NDVI 통계 산출 및 적재 (05)
+
+Compose와 앞 단계의 영상 등록을 완료한 뒤, 저장소 루트에서 기존 검수용 Python 환경으로 실행한다. CLI는 PostGIS의 현재 구간을 읽고, 산에 연결된 영상 UUID와 로컬 TIFF의 SHA-256을 대조한다. 영상별 배치를 한 트랜잭션으로 저장하며 같은 분석 키를 재실행하면 기존 행을 재사용한다.
+
+```powershell
+$auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
+Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContinue
+& $auditPython -m unittest analysis.test_segment_stats
+& $auditPython -m analysis.segment_stats `
+  --mountain-id gwanaksan --asset-id c7789a00-8524-351f-a93a-015a341ae470 `
+  --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif --out data/verification/05-ndvi-stats/v2
+& $auditPython -m analysis.segment_stats `
+  --mountain-id gwanaksan --asset-id 42b5f248-7977-309e-8e4d-4e2ae15eb84a `
+  --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif --out data/verification/05-ndvi-stats/v2
+```
+
+영상 UUID는 03번의 산별 목록 API에서 확인한다. 기본 버퍼는 30m이며 CSV는 `segment-stats-<assetId>.csv`로 생성된다. CSV에는 영상 버전과 체크섬, 구간 원천 버전, 버퍼, 알고리즘 버전, 설정 해시가 기록된다. `--trails <GeoJSON>`을 사용하면 등록 조회와 DB 적재 없이 CSV를 계산할 수 있다.
+
+수치 존재 비율과 검증 유효 비율의 분모는 모두 버퍼 전체 대상 픽셀 수다. 구름·그림자 마스크가 미확인된 관악산 영상은 QA 통과 수와 검증 유효 비율을 NULL로 저장하며, 수치가 있는 평균은 `provisional`로 표시한다. 결측 사유는 CSV의 `missingReason`에 기록되고 DB에서는 대상·내부·수치·QA 통과 픽셀 수로 판별할 수 있다.
+
+### 구간 NDVI 상세 조회 (06)
+
+Flyway V7 적용 후, 검수한 영상의 계산 명령에 `--activate`를 붙여 구간 상세에서 사용할 배치를 선택한다. 기존 통계와 계산 키가 같으면 저장된 결과를 재사용하며, 산과 영상별 활성 버전 선택은 통계 적재와 같은 트랜잭션에서 처리한다. 위 관악산 명령 두 개에 각각 이 플래그를 붙이면 여름·겨울 통계가 모두 조회된다.
+
+```powershell
+curl.exe -fsS 'http://localhost:5173/api/mountains/gwanaksan/trails/1/ndvi?assetId=c7789a00-8524-351f-a93a-015a341ae470'
+```
+
+응답의 `numericRatio`·`validRatio` 범위는 0~1이며, 미확인 값은 `null`이다. 구간·영상이 산에 없으면 404, 조합이 유효하고 활성 통계가 아직 없으면 200과 `NOT_COMPUTED`를 반환한다.
 
 ### 로컬 검사
 

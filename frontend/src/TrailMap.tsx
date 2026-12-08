@@ -3,13 +3,17 @@ import View from 'ol/View';
 import { defaults as defaultControls } from 'ol/control/defaults';
 import GeoJSON from 'ol/format/GeoJSON';
 import TileLayer from 'ol/layer/Tile';
+import WebGLTileLayer from 'ol/layer/WebGLTile';
 import VectorLayer from 'ol/layer/Vector';
+import { unByKey } from 'ol/Observable';
 import { fromLonLat } from 'ol/proj';
+import GeoTIFF from 'ol/source/GeoTIFF';
 import OSM from 'ol/source/OSM';
 import VectorSource from 'ol/source/Vector';
 import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { observationLabel, type RasterAsset } from './rasterAssets';
 import type { TrailCollection } from './trails';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
@@ -22,11 +26,13 @@ const selectedStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 9 }), zIndex: 1 }),
   new Style({ stroke: new Stroke({ color: '#bc4c09', width: 6 }), zIndex: 2 }),
 ];
+const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 
 type TrailMapProps = {
-  mountain: { longitude: number; latitude: number } | undefined;
+  mountain: { id: string; longitude: number; latitude: number } | undefined;
   collection: TrailCollection | undefined;
   selectedId: string | undefined;
+  rasterAsset: RasterAsset | undefined;
   onSelect: (id: string | undefined) => void;
 };
 
@@ -34,18 +40,51 @@ export function TrailMap({
   mountain,
   collection,
   selectedId,
+  rasterAsset,
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
-  const layers = useRef<{ map: Map; source: VectorSource } | null>(null);
+  const rasterRequest = useMemo(
+    () => rasterAsset && { asset: rasterAsset },
+    [rasterAsset],
+  );
+  const [rasterResult, setRasterResult] = useState<{
+    request: NonNullable<typeof rasterRequest>;
+    status: 'ready' | 'error';
+  }>();
+  const layers = useRef<{
+    map: Map;
+    source: VectorSource;
+    ndviLayer: WebGLTileLayer;
+  } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!target.current) return;
     const source = new VectorSource({ wrapX: false });
     const trailLayer = new VectorLayer({ source, style: trailStyle });
+    const ndviLayer = new WebGLTileLayer({
+      style: {
+        color: [
+          'interpolate',
+          ['linear'],
+          ['band', 1],
+          -1,
+          ndviColors[0],
+          -0.5,
+          ndviColors[1],
+          0,
+          ndviColors[2],
+          0.5,
+          ndviColors[3],
+          1,
+          ndviColors[4],
+        ],
+      },
+      visible: false,
+    });
     const map = new Map({
       target: target.current,
-      layers: [new TileLayer({ source: new OSM() }), trailLayer],
+      layers: [new TileLayer({ source: new OSM() }), ndviLayer, trailLayer],
       view: new View({
         center: initialCenter,
         zoom: 13,
@@ -53,7 +92,7 @@ export function TrailMap({
       }),
       controls: defaultControls({ attributionOptions: { collapsible: false } }),
     });
-    layers.current = { map, source };
+    layers.current = { map, source, ndviLayer };
 
     map.on('singleclick', (event) => {
       const id = map.forEachFeatureAtPixel(
@@ -69,6 +108,56 @@ export function TrailMap({
       layers.current = null;
     };
   }, [onSelect]);
+
+  useLayoutEffect(() => {
+    const layer = layers.current?.ndviLayer;
+    if (!layer || !rasterRequest) return;
+    const controller = new AbortController();
+    const source = new GeoTIFF({
+      sources: [
+        {
+          url: rasterRequest.asset.url,
+          bands: [1],
+          loader: (url, headers, signal) =>
+            fetch(url, {
+              headers,
+              signal: AbortSignal.any([signal, controller.signal]),
+            }),
+        },
+      ],
+      normalize: false,
+      interpolate: false,
+      transition: 0,
+    });
+    const fail = () => {
+      if (layer.getSource() !== source) return;
+      layer.setVisible(false);
+      layer.setSource(null);
+      controller.abort();
+      setRasterResult({ request: rasterRequest, status: 'error' });
+    };
+
+    const listeners = [
+      source.on('change', () => {
+        if (layer.getSource() !== source) return;
+        if (source.getState() === 'error') fail();
+        if (source.getState() === 'ready') {
+          layer.setVisible(true);
+          setRasterResult({ request: rasterRequest, status: 'ready' });
+        }
+      }),
+      source.on('tileloaderror', fail),
+    ];
+    layer.setSource(source);
+
+    return () => {
+      unByKey(listeners);
+      layer.setVisible(false);
+      layer.setSource(null);
+      controller.abort();
+      source.dispose();
+    };
+  }, [rasterRequest, onSelect]);
 
   useEffect(() => {
     const current = layers.current;
@@ -106,15 +195,46 @@ export function TrailMap({
     return () => feature.setStyle(undefined);
   }, [collection, selectedId]);
 
+  const rasterStatus =
+    rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
+
   return (
     <section className="map-shell" aria-label="산행 지도">
       <div
         className="map"
         ref={target}
         role="region"
-        aria-label="OpenStreetMap 등산로 지도"
+        aria-label="OpenStreetMap, NDVI 및 등산로 지도"
         tabIndex={0}
       />
+      {rasterAsset && rasterStatus !== 'ready' && (
+        <div className="map-legend" role="status">
+          {rasterStatus === 'error'
+            ? 'NDVI 영상을 불러오지 못했습니다.'
+            : 'NDVI 영상을 불러오는 중입니다.'}
+        </div>
+      )}
+      {rasterAsset && rasterStatus === 'ready' && (
+        <aside
+          className="map-legend"
+          aria-label="NDVI 범례"
+          data-asset-id={rasterAsset.assetId}
+        >
+          <strong>{observationLabel(rasterAsset.observedOn)} NDVI</strong>
+          <span className="map-legend-caption">식생지수 · NoData 투명</span>
+          {rasterAsset.qualityStatus === 'UNKNOWN' && (
+            <span className="map-legend-caption">
+              구름·그림자 마스크 미확인
+            </span>
+          )}
+          <div className="ndvi-ramp" aria-hidden="true" />
+          <div className="ndvi-labels" aria-hidden="true">
+            <span>-1</span>
+            <span>0</span>
+            <span>1</span>
+          </div>
+        </aside>
+      )}
     </section>
   );
 }

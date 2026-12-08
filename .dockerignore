@@ -31,3 +31,7 @@
 **/*.gdb/
 **/*.geojson
 **/*.zip
+
+# Include only the derived COG served by the frontend; local source rasters stay excluded.
+!frontend/public/ndvi/
+!frontend/public/ndvi/*.tif
