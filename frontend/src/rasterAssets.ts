@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 export type RasterAsset = {
   assetId: string;
+  revision: number;
   observedOn: string;
   season: Season;
   seasonYear: number;

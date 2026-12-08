@@ -25,7 +25,8 @@ public class HikeContextController {
       @RequestParam OffsetDateTime to,
       @RequestParam(required = false) OffsetDateTime asOf,
       @RequestParam(required = false) UUID assetId,
-      @RequestParam(required = false) String season) {
-    return service.context(mountainId, segmentId, from, to, asOf, assetId, season);
+      @RequestParam(required = false) String season,
+      @RequestParam(required = false) Integer revision) {
+    return service.context(mountainId, segmentId, from, to, asOf, assetId, season, revision);
   }
 }

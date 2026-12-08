@@ -15,7 +15,12 @@ public class NdviService {
   }
 
   public SegmentNdviResponse ndvi(String mountainId, long segmentId, UUID assetId) {
-    var row = repository.find(mountainId, segmentId, assetId);
+    return ndvi(mountainId, segmentId, assetId, null);
+  }
+
+  public SegmentNdviResponse ndvi(
+      String mountainId, long segmentId, UUID assetId, Integer revision) {
+    var row = repository.find(mountainId, segmentId, assetId, revision);
     if (row == null) throw ApiException.notFound("NDVI reference not found");
     String version = row.algorithmVersion();
     Double mean = row.mean();

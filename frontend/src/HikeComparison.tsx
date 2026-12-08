@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { RasterAsset, Season } from './rasterAssets';
+import type { SunlightWindow } from './sunlight';
 
 type Reading = {
   validAt: string;
@@ -94,14 +95,18 @@ export function HikeComparison({
   referenceId,
   hikeTime,
   assetId,
+  revision,
   season,
+  sunlight,
 }: {
   mountainId: string;
   segmentId: string;
   referenceId?: string;
   hikeTime: string;
   assetId?: string;
+  revision?: number;
   season?: Season;
+  sunlight?: SunlightWindow;
 }) {
   const [result, setResult] = useState<{
     key: string;
@@ -113,6 +118,7 @@ export function HikeComparison({
     referenceId,
     hikeTime,
     assetId,
+    revision,
     season,
   ]);
   useEffect(() => {
@@ -123,6 +129,7 @@ export function HikeComparison({
       to: to.toISOString(),
     });
     if (assetId) query.set('assetId', assetId);
+    if (revision !== undefined) query.set('revision', String(revision));
     if (season) query.set('season', season);
     const controller = new AbortController();
     const ids = referenceId ? [referenceId, segmentId] : [segmentId];
@@ -143,7 +150,16 @@ export function HikeComparison({
         if (!controller.signal.aborted) setResult({ key, contexts: null });
       });
     return () => controller.abort();
-  }, [key, mountainId, segmentId, referenceId, hikeTime, assetId, season]);
+  }, [
+    key,
+    mountainId,
+    segmentId,
+    referenceId,
+    hikeTime,
+    assetId,
+    revision,
+    season,
+  ]);
 
   if (result?.key !== key)
     return <p role="status">산행 시각 자료를 불러오는 중입니다.</p>;
@@ -151,7 +167,20 @@ export function HikeComparison({
     return <p role="status">산행 시각 자료를 불러오지 못했습니다.</p>;
   const [a, b] = result.contexts;
   const weather = a.weather;
-  const evidence = b && formatExposureEvidence(a, b);
+  const segmentContext = (context: Context, id: string) => ({
+    ...context,
+    sunlight: {
+      analysisId: sunlight?.analysisId ?? null,
+      segment: sunlight?.segments[id] ?? null,
+    },
+  });
+  const evidence =
+    b &&
+    referenceId &&
+    formatExposureEvidence(
+      segmentContext(a, referenceId),
+      segmentContext(b, segmentId),
+    );
   return (
     <section className="trail-details" aria-label="산행 시각 근거">
       {evidence && (

@@ -40,7 +40,8 @@ public class HikeContextService {
       OffsetDateTime to,
       OffsetDateTime asOf,
       UUID assetId,
-      String season) {
+      String season,
+      Integer revision) {
     OffsetDateTime now = OffsetDateTime.now();
     if (!from.isBefore(to)
         || Duration.between(from, to).compareTo(Duration.ofDays(1)) > 0
@@ -65,7 +66,12 @@ public class HikeContextService {
             .map(
                 a ->
                     new Vegetation(
-                        a, ndvi.ndvi(mountainId, segmentId, UUID.fromString(a.assetId()))))
+                        a,
+                        ndvi.ndvi(
+                            mountainId,
+                            segmentId,
+                            UUID.fromString(a.assetId()),
+                            revision == null ? a.revision() : revision)))
             .orElse(null);
     if (assetId != null && vegetation == null && !replay) {
       throw ApiException.notFound("NDVI asset not linked to this selection");

@@ -9,4 +9,5 @@ public record RasterAssetResponse(
     int seasonYear,
     String source,
     String qualityStatus,
-    String url) {}
+    String url,
+    int revision) {}

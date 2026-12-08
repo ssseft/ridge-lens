@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { AdminConsole } from './AdminConsole';
 import { HikeComparison } from './HikeComparison';
+import { Inspections } from './Inspections';
 import {
   observationLabel,
   type RasterAsset,
@@ -80,6 +82,7 @@ export function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [hikeDate, setHikeDate] = useState('');
   const [hikeHour, setHikeHour] = useState('');
+  const [adminOpen, setAdminOpen] = useState(false);
   const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
   const sunlight = useSunlight(selection?.id, hikeTime);
   const trails = useTrails(selection);
@@ -291,6 +294,11 @@ export function App() {
         {selectedTrail && (
           <>
             <TrailDetails trail={selectedTrail} asset={selectedAsset} />
+            <Inspections
+              key={`${selectedTrail.properties.mountainId}/${selectedTrail.id}`}
+              mountain={selectedTrail.properties.mountainId}
+              segment={selectedTrail.id}
+            />
             <section className="trail-details" aria-label="비교 구간 선택">
               {referenceTrail ? (
                 <>
@@ -350,10 +358,22 @@ export function App() {
                 }
                 hikeTime={hikeTime}
                 assetId={selectedAsset?.assetId}
+                revision={selectedAsset?.revision}
                 season={selectedSeason}
+                sunlight={sunlight?.data}
               />
             )}
           </>
+        )}
+        <button
+          type="button"
+          aria-expanded={adminOpen}
+          onClick={() => setAdminOpen(!adminOpen)}
+        >
+          관리자 메뉴
+        </button>
+        {adminOpen && (
+          <AdminConsole mountain={mountain?.id} segment={selectedTrail?.id} />
         )}
       </aside>
       <TrailMap

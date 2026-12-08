@@ -1,0 +1,252 @@
+package org.ridgelens.operations;
+
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import org.ridgelens.global.error.ApiException;
+import org.ridgelens.global.time.ServiceTime;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+class AnalysisJobs {
+  private final JdbcTemplate db;
+  private final JsonMapper json;
+
+  AnalysisJobs(JdbcTemplate db, JsonMapper json) {
+    this.db = db;
+    this.json = json;
+  }
+
+  @Transactional
+  UUID request(OperationRequest request, String actor) {
+    if (request.kind() == null
+        || request.mountainId() == null
+        || !request.mountainId().matches("[a-z0-9][a-z0-9-]{0,79}"))
+      throw ApiException.badRequest("Invalid kind or mountain ID");
+    var input = json.createObjectNode().put("settingsVersion", "ridge-default-v1");
+    if (request.kind() == OperationRequest.Kind.INTAKE) {
+      validateDraft(request.draft());
+      input.set("draft", json.valueToTree(request.draft()));
+      if (request.assetId() != null) input.set("asset", asset(request.assetId(), null));
+    } else {
+      String hash = trailHash(request.mountainId());
+      if (hash == null) throw ApiException.badRequest("Mountain has no registered trails");
+      input.put("trailHash", hash);
+      if (request.kind() == OperationRequest.Kind.NDVI) {
+        input.set("asset", asset(request.assetId(), request.mountainId()));
+      } else {
+        if (request.from() == null
+            || request.to() == null
+            || !request.from().isBefore(request.to())
+            || Duration.between(request.from(), request.to()).compareTo(Duration.ofDays(1)) > 0
+            || request
+                .to()
+                .toInstant()
+                .isAfter(
+                    request
+                        .from()
+                        .atZoneSameInstant(ServiceTime.SEOUL)
+                        .toLocalDate()
+                        .plusDays(1)
+                        .atStartOfDay(ServiceTime.SEOUL)
+                        .toInstant()))
+          throw ApiException.badRequest(
+              "Sunlight needs an increasing range within one Seoul calendar day");
+        input
+            .put("from", request.from().withOffsetSameInstant(ZoneOffset.UTC).toString())
+            .put("to", request.to().withOffsetSameInstant(ZoneOffset.UTC).toString());
+        var tiles =
+            db.query(
+                """
+            SELECT d.file_id,d.source,d.source_version,d.vertical_datum,f.sha256
+            FROM mountain_dsm_files d JOIN source_files f ON f.id=d.file_id WHERE d.mountain_id=? ORDER BY d.file_id
+            """,
+                (r, i) ->
+                    json.createObjectNode()
+                        .put("fileId", r.getString(1))
+                        .put("source", r.getString(2))
+                        .put("version", r.getString(3))
+                        .put("verticalDatum", r.getString(4))
+                        .put("sha256", r.getString(5).trim()),
+                request.mountainId());
+        if (tiles.isEmpty()) throw ApiException.badRequest("Mountain has no registered DSM tiles");
+        input.set("tiles", json.valueToTree(tiles));
+      }
+    }
+    byte[] hash =
+        OperationFiles.digest()
+            .digest(
+                (request.mountainId() + "/" + request.kind() + "/" + input)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String key = HexFormat.of().formatHex(hash);
+    var created =
+        db.query(
+            """
+        INSERT INTO analysis_jobs(id,mountain_id,kind,request_key,request,requested_by) VALUES(?,?,?,?,CAST(? AS jsonb),?)
+        ON CONFLICT(request_key) WHERE state IN ('QUEUED','RUNNING') DO NOTHING RETURNING id
+        """,
+            (r, i) -> r.getObject(1, UUID.class),
+            UUID.randomUUID(),
+            request.mountainId(),
+            request.kind().name(),
+            key,
+            input.toString(),
+            actor);
+    if (!created.isEmpty()) return created.get(0);
+    return db.queryForObject(
+        "SELECT id FROM analysis_jobs WHERE request_key=? ORDER BY (state IN ('QUEUED','RUNNING')) DESC,created_at DESC LIMIT 1",
+        UUID.class,
+        key);
+  }
+
+  private JsonNode asset(UUID id, String mountain) {
+    var rows =
+        db.query(
+            """
+        SELECT a.asset_id,a.sha256,a.version,a.storage_key,a.quality_status,m.season,m.season_year
+        FROM raster_assets a JOIN mountain_raster_assets m USING(asset_id)
+        WHERE a.asset_id=? AND a.dataset_key='NDVI' AND (CAST(? AS text) IS NULL OR m.mountain_id=?)
+        ORDER BY m.mountain_id LIMIT 1
+        """,
+            (r, i) ->
+                json.createObjectNode()
+                    .put("id", r.getString(1))
+                    .put("sha256", r.getString(2).trim())
+                    .put("version", r.getString(3))
+                    .put("storageKey", r.getString(4))
+                    .put("quality", r.getString(5))
+                    .put("season", r.getString(6))
+                    .put("seasonYear", r.getInt(7)),
+            id,
+            mountain,
+            mountain);
+    if (rows.isEmpty())
+      throw ApiException.badRequest("NDVI asset is not registered for this operation");
+    return rows.get(0);
+  }
+
+  String trailHash(String mountain) {
+    return db.queryForObject(
+        """
+        SELECT md5(string_agg(id::text || ':' || source_version || ':' || ST_AsEWKB(geom)::text, ',' ORDER BY id))
+        FROM trail_segments WHERE mountain_id=?
+        """,
+        String.class,
+        mountain);
+  }
+
+  private void validateDraft(OperationRequest.Draft d) {
+    if (d == null
+        || d.name() == null
+        || d.name().isBlank()
+        || d.name().length() > 120
+        || d.longitude() == null
+        || d.latitude() == null
+        || !(Math.abs(d.longitude()) <= 180 && Math.abs(d.latitude()) <= 90)
+        || (d.elevationM() != null && !Double.isFinite(d.elevationM())))
+      throw ApiException.badRequest("Invalid mountain draft");
+    if (d.trails() != null && !d.trails().isEmpty()) {
+      if (d.trailVersion() == null
+          || d.trailVersion().isBlank()
+          || d.encoding() == null
+          || d.bounds() == null
+          || d.bounds().size() != 4
+          || d.trails().stream()
+              .anyMatch(
+                  t ->
+                      t == null
+                          || t.fileId() == null
+                          || t.sourceCode() == null
+                          || !t.sourceCode().matches("[0-9]{1,20}")))
+        throw ApiException.badRequest("Invalid trail source manifest");
+    }
+    if (d.dsm() != null
+        && d.dsm().stream()
+            .anyMatch(
+                t ->
+                    t == null
+                        || t.fileId() == null
+                        || t.source() == null
+                        || t.source().isBlank()
+                        || t.version() == null
+                        || t.version().isBlank()
+                        || t.verticalDatum() == null
+                        || t.verticalDatum().isBlank()))
+      throw ApiException.badRequest("Invalid DSM source manifest");
+  }
+
+  List<Job> list() {
+    return db.query("SELECT * FROM analysis_jobs ORDER BY created_at DESC LIMIT 100", this::row);
+  }
+
+  Job get(UUID id, boolean lock) {
+    var matches =
+        db.query(
+            "SELECT * FROM analysis_jobs WHERE id=?" + (lock ? " FOR UPDATE" : ""), this::row, id);
+    if (matches.isEmpty()) throw ApiException.notFound("Analysis job not found");
+    return matches.get(0);
+  }
+
+  List<?> attempts(UUID id) {
+    get(id, false);
+    return db.queryForList(
+        "SELECT attempt,started_at,finished_at,outcome FROM analysis_attempts WHERE job_id=? ORDER BY attempt",
+        id);
+  }
+
+  @Transactional
+  void action(UUID id, String action) {
+    Job job = get(id, true);
+    if (action.equals("cancel") && List.of("RUNNING", "QUEUED").contains(job.state())) {
+      db.update(
+          "UPDATE analysis_jobs SET state='CANCELLED',lease_until=NULL,updated_at=now() WHERE id=?",
+          id);
+      db.update(
+          "UPDATE analysis_attempts SET finished_at=now(),outcome='CANCELLED' WHERE job_id=? AND attempt=? AND finished_at IS NULL",
+          id,
+          job.attempt());
+    } else if (action.equals("retry") && List.of("FAILED", "CANCELLED").contains(job.state())) {
+      try {
+        db.update(
+            "UPDATE analysis_jobs SET state='QUEUED',error=NULL,updated_at=now() WHERE id=?", id);
+      } catch (org.springframework.dao.DuplicateKeyException e) {
+        throw ApiException.conflict("Equivalent job already queued");
+      }
+    } else throw ApiException.conflict("Job state no longer permits this action");
+  }
+
+  private Job row(java.sql.ResultSet r, int i) throws java.sql.SQLException {
+    String result = r.getString("result");
+    return new Job(
+        r.getObject("id", UUID.class),
+        r.getString("mountain_id"),
+        r.getString("kind"),
+        r.getString("state"),
+        r.getInt("attempt"),
+        r.getString("error"),
+        json.readTree(r.getString("request")),
+        result == null ? null : json.readTree(result),
+        r.getObject("token", UUID.class),
+        r.getString("reviewed_at"),
+        r.getString("applied_at"));
+  }
+
+  record Job(
+      UUID id,
+      String mountainId,
+      String kind,
+      String state,
+      int attempt,
+      String error,
+      JsonNode request,
+      JsonNode result,
+      UUID token,
+      String reviewedAt,
+      String appliedAt) {}
+}

@@ -25,7 +25,10 @@ public class SunlightRepository {
         ), matching AS (
             SELECT s.* FROM segment_sunlight s JOIN trails t
               ON s.segment_id = t.id AND s.trail_signature = t.signature
+            LEFT JOIN active_segment_sunlight p ON p.mountain_id = ?
+              AND p.window_start = s.window_start AND p.window_end = s.window_end
             WHERE s.window_start = ? AND s.window_end = ?
+              AND (p.mountain_id IS NULL OR s.analysis_id = p.analysis_id)
         ), candidate AS (
             SELECT analysis_id FROM matching GROUP BY analysis_id
             HAVING count(*) = (SELECT count(*) FROM trails)
@@ -54,6 +57,7 @@ public class SunlightRepository {
           }
           return new SunlightResult(analysisId, terrainVersion, segments);
         },
+        mountainId,
         mountainId,
         from,
         to,

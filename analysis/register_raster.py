@@ -1,13 +1,16 @@
 """Validate an audited raster manifest against its TIFF, then register it."""
 
 import argparse
+import getpass
 import hashlib
+from http.cookiejar import CookieJar
 import json
 import mimetypes
 import uuid
 from datetime import date
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.parse import urljoin
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 import rasterio
 
@@ -49,7 +52,13 @@ def validate(manifest_path, raster_path):
     return manifest
 
 
-def register(manifest, raster_path, endpoint):
+def register(manifest, raster_path, endpoint, username):
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+    login = Request(urljoin(endpoint, "admin/session"),
+                    data=json.dumps({"username": username, "password": getpass.getpass("Password: ")}).encode(),
+                    headers={"Content-Type": "application/json", "X-RidgeLens-Login": "1"})
+    with opener.open(login) as response:
+        csrf = json.load(response)["csrf"]
     boundary = "----RidgeLens" + uuid.uuid4().hex
     fields = [
         ("manifest", json.dumps(manifest).encode()),
@@ -76,10 +85,10 @@ def register(manifest, raster_path, endpoint):
     request = Request(
         endpoint,
         data=b"".join(chunks),
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-RidgeLens-CSRF": csrf},
         method="POST",
     )
-    with urlopen(request) as response:
+    with opener.open(request) as response:
         print(response.read().decode())
 
 
@@ -88,9 +97,10 @@ def main():
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--raster", required=True, type=Path)
     parser.add_argument("--url", default="http://localhost:5173/api/raster-assets")
+    parser.add_argument("--admin", required=True, help="Individual administrator username")
     args = parser.parse_args()
     manifest = validate(args.manifest, args.raster)
-    register(manifest, args.raster, args.url)
+    register(manifest, args.raster, args.url, args.admin)
 
 
 if __name__ == "__main__":

@@ -159,7 +159,8 @@ public class RasterService {
                     row.seasonYear(),
                     row.source(),
                     row.qualityStatus(),
-                    "/api/raster-assets/" + row.assetId() + "/content"))
+                    "/api/raster-assets/" + row.assetId() + "/content?revision=" + row.revision(),
+                    row.revision()))
         .toList();
   }
 

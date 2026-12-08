@@ -3,6 +3,12 @@
 !frontend/**
 !backend/
 !backend/**
+!analysis/
+!analysis/**
+!scripts/
+!scripts/import-trails/
+!scripts/import-trails/*.py
+**/__pycache__/
 **/node_modules/
 **/dist/
 **/.gradle/

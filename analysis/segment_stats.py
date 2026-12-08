@@ -234,7 +234,9 @@ ON CONFLICT (segment_id, asset_id, algorithm_version, config_hash) DO NOTHING;
 """
         + ("""
 INSERT INTO active_segment_ndvi (mountain_id, asset_id, algorithm_version, config_hash)
-VALUES (:'mountain_id', :'asset_id', :'algorithm_version', :'config_hash')
+SELECT :'mountain_id', asset_id, :'algorithm_version', :'config_hash'
+FROM mountain_raster_assets WHERE mountain_id=:'mountain_id' AND asset_id=:'asset_id' AND published
+  AND NOT EXISTS (SELECT 1 FROM analysis_publications WHERE scope = 'NDVI/' || mountain_id || '/' || asset_id)
 ON CONFLICT (mountain_id, asset_id) DO UPDATE
 SET (algorithm_version, config_hash) = (EXCLUDED.algorithm_version, EXCLUDED.config_hash);
 """ if activate else "")
