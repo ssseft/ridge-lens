@@ -15,6 +15,10 @@ type Mountain = {
 type MountainList =
   { status: 'loading' | 'error' } | { status: 'ready'; mountains: Mountain[] };
 
+const hikeHours = Array.from({ length: 24 }, (_, hour) =>
+  String(hour).padStart(2, '0'),
+);
+
 const lengthFormat = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
   style: 'unit',
@@ -61,7 +65,9 @@ export function App() {
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
-  const [hikeTime, setHikeTime] = useState('');
+  const [hikeDate, setHikeDate] = useState('');
+  const [hikeHour, setHikeHour] = useState('');
+  const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
   const sunlight = useSunlight(selection?.id, hikeTime);
   const trails = useTrails(selection);
   const rasterAssets = useRasterAssets(selection);
@@ -163,15 +169,32 @@ export function App() {
           </div>
         </div>
         <div className="field">
-          <label htmlFor="hike-time">산행 일조 시간대 (한국시간)</label>
+          <label htmlFor="hike-date">산행 날짜 (한국시간)</label>
           <input
-            id="hike-time"
-            type="datetime-local"
-            step={3600}
-            value={hikeTime}
-            onChange={(event) => setHikeTime(event.target.value)}
+            id="hike-date"
+            type="date"
+            value={hikeDate}
+            onChange={(event) => setHikeDate(event.target.value)}
             disabled={!mountain}
           />
+        </div>
+        <div className="field">
+          <label htmlFor="hike-time">산행 시작 시각 (한국시간)</label>
+          <div className="select-wrap">
+            <select
+              id="hike-time"
+              value={hikeHour}
+              onChange={(event) => setHikeHour(event.target.value)}
+              disabled={!mountain}
+            >
+              <option value="">정시 선택</option>
+              {hikeHours.map((hour) => (
+                <option key={hour} value={hour}>
+                  {hour}:00
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="status" role="status">
             {mountain &&
               hikeTime &&
