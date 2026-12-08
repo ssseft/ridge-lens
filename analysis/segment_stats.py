@@ -18,12 +18,13 @@ from shapely import transform
 from shapely.geometry import mapping, shape
 
 
-ALGORITHM_VERSION = "ndvi-buffer-v2"
+ALGORITHM_VERSION = "ndvi-buffer-v3"
 SNAPSHOT_SQL = """
 WITH snapshot AS (
     SELECT jsonb_build_object(
         'assetId', a.asset_id, 'assetSha256', trim(a.sha256),
         'assetVersion', a.version, 'observedOn', a.observed_on,
+        'assetQualityStatus', a.quality_status,
         'features', COALESCE((
             SELECT jsonb_agg(jsonb_build_object(
                 'id', t.id::text, 'sourceDataset', t.source_dataset,
@@ -58,7 +59,7 @@ def segment_pixels(src, projected_line, buffer_m):
     return window, band, target, inside
 
 
-def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
+def summarize_segment(src, projected_line, buffer_m, quality_mask=None, *, quality_applied=False):
     _, band, target, inside = segment_pixels(src, projected_line, buffer_m)
     values = band.data
     numeric = inside & ~np.ma.getmaskarray(band) & np.isfinite(values)
@@ -68,9 +69,8 @@ def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
     if ((values[numeric] < -1) | (values[numeric] > 1)).any():
         raise ValueError("Numeric NDVI values must be in [-1, 1]")
     if quality_mask is None:
-        valid = None
+        valid = n_numeric if quality_applied else None
         mean_values = values[numeric]
-        status = "unknown"
     else:
         qa = np.asarray(quality_mask, dtype=bool)
         if qa.shape != values.shape:
@@ -78,7 +78,7 @@ def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
         usable = numeric & qa
         valid = int(usable.sum())
         mean_values = values[usable]
-        status = "verified"
+    status = "unknown" if valid is None else "verified"
     mean_status = "provisional" if valid is None else "verified"
     total = int(target.sum())
     n_inside = int(inside.sum())
@@ -114,12 +114,14 @@ def compute(raster_path, trails, buffer_m, asset=None):
     if asset and digest != asset["assetSha256"]:
         raise ValueError("TIFF checksum does not match the registered asset")
     features = trails["features"]
+    quality_applied = asset is not None and asset.get("assetQualityStatus") == "APPLIED"
     if not features:
         raise ValueError("No trail segments to analyze")
     config = json.dumps(
         {
             "bufferM": buffer_m,
             "algorithmVersion": ALGORITHM_VERSION,
+            "qualityApplied": quality_applied,
             "trailSnapshot": hashlib.sha256(
                 json.dumps(features, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest(),
@@ -156,7 +158,7 @@ def compute(raster_path, trails, buffer_m, asset=None):
                     to_raster.transform(coordinates[:, 0], coordinates[:, 1])
                 ),
             )
-            stats = summarize_segment(src, line, buffer_m)
+            stats = summarize_segment(src, line, buffer_m, quality_applied=quality_applied)
             rows.append(
                 {
                     "segmentId": str(segment_id),

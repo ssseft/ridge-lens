@@ -11,7 +11,7 @@ from analysis.segment_stats import summarize_segment
 
 
 class SegmentStatsTest(unittest.TestCase):
-    def sample(self, values, qa=None, raster_mask=None):
+    def sample(self, values, qa=None, raster_mask=None, *, quality_applied=False):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.tif"
             with rasterio.open(
@@ -24,7 +24,15 @@ class SegmentStatsTest(unittest.TestCase):
                     target.write_mask(np.array([raster_mask], dtype=bool))
             with rasterio.open(path) as source:
                 line = LineString([(0.5, 0.5), (9.5, 0.5)])
-                return summarize_segment(source, line, 0.49, qa)
+                return summarize_segment(source, line, 0.49, qa, quality_applied=quality_applied)
+
+    def test_preregistered_screening_counts_retained_pixels(self):
+        result = self.sample([0] * 6 + [-9999] * 2, quality_applied=True)
+        self.assertEqual(result["nNumeric"], 6)
+        self.assertEqual(result["nValid"], 6)
+        self.assertEqual(result["validCoverage"], 0.6)
+        self.assertEqual(result["mean"], 0)
+        self.assertEqual(result["meanStatus"], "verified")
 
     def test_partial_coverage_with_qa(self):
         qa = np.array([[True] * 6 + [False, True, True, True]])

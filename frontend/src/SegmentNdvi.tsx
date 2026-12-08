@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { observationLabel } from './rasterAssets';
+import { observationLabel, type RasterAsset } from './rasterAssets';
 
 const statusLabels = {
   NOT_COMPUTED: '이 관측의 구간 통계가 아직 준비되지 않았습니다.',
@@ -13,7 +13,6 @@ const statusLabels = {
 
 type SegmentNdvi = {
   assetId: string;
-  observedOn: string;
   algorithmVersion: string | null;
   mean: number | null;
   numericRatio: number | null;
@@ -66,13 +65,13 @@ function useSegmentNdvi(
 export function SegmentNdviDetails({
   mountainId,
   segmentId,
-  assetId,
+  asset,
 }: {
   mountainId: string;
   segmentId: string;
-  assetId: string;
+  asset: RasterAsset;
 }) {
-  const stats = useSegmentNdvi(mountainId, segmentId, assetId);
+  const stats = useSegmentNdvi(mountainId, segmentId, asset.assetId);
   return (
     <section aria-labelledby="segment-ndvi-title">
       <h3 id="segment-ndvi-title">구간 NDVI</h3>
@@ -88,7 +87,9 @@ export function SegmentNdviDetails({
           <>
             <dl>
               <dt>관측일</dt>
-              <dd>{observationLabel(stats.observedOn)}</dd>
+              <dd>{observationLabel(asset)}</dd>
+              <dt>출처</dt>
+              <dd>{asset.source ?? '자료 없음'}</dd>
               {stats.mean != null && (
                 <>
                   <dt>{statusLabels[stats.status]}</dt>

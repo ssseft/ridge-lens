@@ -185,6 +185,9 @@ def audit(
     out,
     quality_mask_status,
     quality_mask_evidence,
+    source_label=None,
+    season=None,
+    season_year=None,
 ):
     trails = read_trails(trails_path, mountain_id)
     results = {}
@@ -218,6 +221,12 @@ def audit(
             quality_mask_evidence=quality_mask_evidence,
             coverage_counts=counts,
         )
+        if source_label:
+            metadata["source_label"] = source_label
+        if season is not None:
+            metadata["season"] = season
+        if season_year is not None:
+            metadata["season_year"] = season_year
         write_json(directory / "asset.json", metadata)
         results[asset_id] = {"counts": counts, "ids": by_class}
         common_full.intersection_update(by_class["full"])
@@ -244,6 +253,9 @@ def main():
     parser.add_argument("--trails", type=Path, required=True)
     parser.add_argument("--mountain-id", required=True)
     parser.add_argument("--source-version")
+    parser.add_argument("--source-label", help="Public name of the source shown in RidgeLens")
+    parser.add_argument("--season", choices=("spring", "summer", "autumn", "winter"))
+    parser.add_argument("--season-year", type=int, metavar="YEAR")
     parser.add_argument(
         "--quality-mask-status",
         choices=("unknown", "not_applied", "applied"),
@@ -254,6 +266,8 @@ def main():
     args = parser.parse_args()
     if len(args.raster) != len(args.observed_on):
         parser.error("provide one --observed-on per --raster in the same order")
+    if args.season_year is not None and not 1 <= args.season_year <= 9999:
+        parser.error("--season-year must be between 1 and 9999")
     try:
         summary = audit(
             args.raster,
@@ -264,6 +278,9 @@ def main():
             args.out,
             args.quality_mask_status,
             args.quality_mask_evidence,
+            args.source_label,
+            args.season,
+            args.season_year,
         )
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"NDVI audit failed: {error}\n")

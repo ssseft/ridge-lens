@@ -252,7 +252,12 @@ export function TrailMap({
           aria-label="NDVI 범례"
           data-asset-id={rasterAsset.assetId}
         >
-          <strong>{observationLabel(rasterAsset.observedOn)} NDVI</strong>
+          <strong>{observationLabel(rasterAsset)} NDVI</strong>
+          {rasterAsset.source && (
+            <span className="map-legend-caption">
+              출처 · {rasterAsset.source}
+            </span>
+          )}
           <span className="map-legend-caption">식생지수 · NoData 투명</span>
           {rasterAsset.qualityStatus === 'UNKNOWN' && (
             <span className="map-legend-caption">

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { observationLabel, useRasterAssets } from './rasterAssets';
+import {
+  observationLabel,
+  type RasterAsset,
+  type Season,
+  seasonLabels,
+  useRasterAssets,
+} from './rasterAssets';
 import { SegmentNdviDetails } from './SegmentNdvi';
 import { useSunlight } from './sunlight';
 import { TrailMap } from './TrailMap';
@@ -28,10 +34,10 @@ const lengthFormat = new Intl.NumberFormat('ko-KR', {
 
 function TrailDetails({
   trail,
-  assetId,
+  asset,
 }: {
   trail: Trail;
-  assetId: string | undefined;
+  asset: RasterAsset | undefined;
 }) {
   const { name, lengthM, difficulty, surface, sourceReferenceDate } =
     trail.properties;
@@ -48,12 +54,16 @@ function TrailDetails({
         <dt>자료 기준일</dt>
         <dd>{sourceReferenceDate ?? '자료 없음'}</dd>
       </dl>
-      {assetId && (
+      {asset && (
         <SegmentNdviDetails
-          key={JSON.stringify([trail.properties.mountainId, trail.id, assetId])}
+          key={JSON.stringify([
+            trail.properties.mountainId,
+            trail.id,
+            asset.assetId,
+          ])}
           mountainId={trail.properties.mountainId}
           segmentId={trail.id}
-          assetId={assetId}
+          asset={asset}
         />
       )}
     </section>
@@ -64,6 +74,7 @@ export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
+  const [season, setSeason] = useState<Season>();
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [hikeDate, setHikeDate] = useState('');
   const [hikeHour, setHikeHour] = useState('');
@@ -99,18 +110,25 @@ export function App() {
   const mountains = list.status === 'ready' ? list.mountains : [];
   const mountain = mountains.find(({ id }) => id === selection?.id);
   const assets = rasterAssets?.status === 'ready' ? rasterAssets.assets : [];
+  const selectedSeason = season ?? assets.at(-1)?.season;
+  const seasonalAssets = assets.filter(
+    (asset) => asset.season === selectedSeason,
+  );
   // The API orders observations by date, then by asset ID.
   const selectedAsset =
-    assets.find(({ assetId }) => assetId === selectedAssetId) ?? assets.at(-1);
+    seasonalAssets.find(({ assetId }) => assetId === selectedAssetId) ??
+    seasonalAssets.at(-1);
   const rasterStatus = !mountain
     ? ''
     : !rasterAssets
       ? 'NDVI 관측 목록을 불러오는 중입니다.'
       : rasterAssets.status === 'error'
         ? 'NDVI 관측 목록을 불러오지 못했습니다.'
-        : assets.length === 0
-          ? '등록된 NDVI 관측이 없습니다.'
-          : '';
+        : selectedSeason && seasonalAssets.length === 0
+          ? `${seasonLabels[selectedSeason]} NDVI 관측 미등록`
+          : assets.length === 0
+            ? '등록된 NDVI 관측이 없습니다.'
+            : '';
   const collection = trails?.status === 'ready' ? trails.collection : undefined;
   const selectedTrail = collection?.features.find(
     ({ id }) => id === selectedTrailId,
@@ -151,6 +169,7 @@ export function App() {
               onChange={(event) => {
                 setSelection({ id: event.target.value });
                 setSelectedTrailId(undefined);
+                setSeason(undefined);
                 setSelectedAssetId(undefined);
               }}
               disabled={mountains.length === 0}
@@ -208,19 +227,50 @@ export function App() {
           </div>
         </div>
         <div className="field">
+          <label htmlFor="ndvi-season">NDVI 계절</label>
+          <div className="select-wrap">
+            <select
+              id="ndvi-season"
+              value={selectedSeason ?? ''}
+              disabled={rasterAssets?.status !== 'ready'}
+              aria-describedby="ndvi-list-status"
+              onChange={(event) => {
+                setSeason(event.target.value as Season);
+                setSelectedAssetId(undefined);
+              }}
+            >
+              {!selectedSeason && (
+                <option value="" disabled>
+                  계절 선택
+                </option>
+              )}
+              {(Object.keys(seasonLabels) as Season[]).map((key) => (
+                <option key={key} value={key}>
+                  {seasonLabels[key]}
+                  {rasterAssets?.status === 'ready' &&
+                    !assets.some((asset) => asset.season === key) &&
+                    ' · 미등록'}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="field">
           <label htmlFor="ndvi-observation">NDVI 관측</label>
           <div className="select-wrap">
             <select
               id="ndvi-observation"
               value={selectedAsset?.assetId ?? ''}
-              disabled={assets.length === 0}
+              disabled={seasonalAssets.length === 0}
               aria-describedby="ndvi-list-status"
               onChange={(event) => setSelectedAssetId(event.target.value)}
             >
-              {assets.length === 0 && <option value="">관측 영상 없음</option>}
-              {assets.map(({ assetId, observedOn }) => (
-                <option key={`${selection?.id}:${assetId}`} value={assetId}>
-                  {observationLabel(observedOn)}
+              {seasonalAssets.length === 0 && (
+                <option value="">관측 영상 없음</option>
+              )}
+              {seasonalAssets.map((asset) => (
+                <option key={asset.assetId} value={asset.assetId}>
+                  {observationLabel(asset)}
                 </option>
               ))}
             </select>
@@ -234,10 +284,7 @@ export function App() {
         </div>
         {selectedTrail && (
           <>
-            <TrailDetails
-              trail={selectedTrail}
-              assetId={selectedAsset?.assetId}
-            />
+            <TrailDetails trail={selectedTrail} asset={selectedAsset} />
             {segmentSun && (
               <section
                 className="trail-details"
