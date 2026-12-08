@@ -1,4 +1,6 @@
-package org.ridgelens.mountain;
+package org.ridgelens.weather.client;
+
+import static org.ridgelens.global.time.ServiceTime.SEOUL;
 
 import java.io.IOException;
 import java.net.URI;
@@ -10,31 +12,30 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import org.ridgelens.weather.model.ForecastGrid;
+import org.ridgelens.weather.model.WeatherSample;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class KmaWeather {
-  static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-  static final String PROVIDER = "KMA";
+public class KmaWeatherClient {
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuuMMddHHmm");
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
   private final String key;
   private final JsonMapper json;
 
-  KmaWeather(@Value("${KMA_API_KEY:}") String key, JsonMapper json) {
+  public KmaWeatherClient(@Value("${KMA_API_KEY:}") String key, JsonMapper json) {
     this.key = key;
     this.json = json;
   }
 
-  List<Sample> observations(int station, OffsetDateTime from, OffsetDateTime to) {
+  public List<WeatherSample> observations(int station, OffsetDateTime from, OffsetDateTime to) {
     String data =
         fetch(
             "typ01/url/kma_sfctm3.php?help=0&stn="
@@ -49,8 +50,8 @@ class KmaWeather {
     return parseObservations(data, station);
   }
 
-  static List<Sample> parseObservations(String data, int station) {
-    List<Sample> samples = new ArrayList<>();
+  static List<WeatherSample> parseObservations(String data, int station) {
+    List<WeatherSample> samples = new ArrayList<>();
     for (String line : data.lines().toList()) {
       String raw = line.strip();
       if (raw.isEmpty() || raw.startsWith("#")) continue;
@@ -69,17 +70,17 @@ class KmaWeather {
     return samples;
   }
 
-  private static Sample observation(
+  private static WeatherSample observation(
       OffsetDateTime at, String element, String value, String unit, int minutes, String raw) {
     // Negative winter temperatures are valid. ASOS reserves -99/-99.9 for missing temperature.
     Double number = numeric(value);
     if (number != null && (element.equals("temperature") ? number <= -90 : number < 0))
       number = null;
-    return new Sample(
+    return new WeatherSample(
         element, at, at, number, unit, minutes, number == null ? "missing" : "numeric", raw);
   }
 
-  List<Sample> forecast(Grid grid, OffsetDateTime issue) {
+  public List<WeatherSample> forecast(ForecastGrid grid, OffsetDateTime issue) {
     String time = format(issue);
     String raw =
         fetch(
@@ -100,12 +101,12 @@ class KmaWeather {
     return parseForecast(response.path("body"), grid, issue);
   }
 
-  static List<Sample> parseForecast(JsonNode body, Grid grid, OffsetDateTime issue) {
+  static List<WeatherSample> parseForecast(JsonNode body, ForecastGrid grid, OffsetDateTime issue) {
     JsonNode items = body.path("items").path("item");
     if (!items.isArray() || body.path("totalCount").asInt() != items.size()) {
       throw new Failure("invalid_response");
     }
-    List<Sample> samples = new ArrayList<>();
+    List<WeatherSample> samples = new ArrayList<>();
     for (JsonNode item : items) {
       String category = item.path("category").asText();
       if (!List.of("TMP", "PCP", "SNO").contains(category)) continue;
@@ -139,7 +140,7 @@ class KmaWeather {
       String status =
           number != null ? "numeric" : value.matches(".*(미만|이상|~).*") ? "range" : "missing";
       samples.add(
-          new Sample(
+          new WeatherSample(
               element,
               issued,
               valid,
@@ -200,40 +201,7 @@ class KmaWeather {
     return TIME.format(time.atZoneSameInstant(SEOUL));
   }
 
-  static Grid grid(double longitude, double latitude) {
-    // KMA DFS Lambert conformal conic, 5 km spacing and the provider's 1-based origin.
-    double p1 = Math.toRadians(30), p2 = Math.toRadians(60);
-    double n = Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(tangent(p2) / tangent(p1));
-    double scale = (6371.00877 / 5) * Math.cos(p1) * Math.pow(tangent(p1), n) / n;
-    double origin = scale / Math.pow(tangent(Math.toRadians(38)), n);
-    double radius = scale / Math.pow(tangent(Math.toRadians(latitude)), n);
-    double angle = Math.toRadians(longitude - 126) * n;
-    return new Grid(
-        (int) Math.floor(radius * Math.sin(angle) + 43.5),
-        (int) Math.floor(origin - radius * Math.cos(angle) + 136.5));
-  }
-
-  private static double tangent(double latitude) {
-    return Math.tan(Math.PI / 4 + latitude / 2);
-  }
-
-  record Grid(int x, int y) {
-    String code() {
-      return x + "," + y;
-    }
-  }
-
-  record Sample(
-      String element,
-      OffsetDateTime issued,
-      OffsetDateTime valid,
-      Double value,
-      String unit,
-      int minutes,
-      String status,
-      String raw) {}
-
-  static class Failure extends RuntimeException {
+  public static class Failure extends RuntimeException {
     Failure(String code) {
       super(code);
     }

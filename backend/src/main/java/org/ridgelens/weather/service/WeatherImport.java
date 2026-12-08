@@ -1,28 +1,36 @@
-package org.ridgelens.mountain;
+package org.ridgelens.weather.service;
+
+import static org.ridgelens.global.time.ServiceTime.SEOUL;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.function.Supplier;
+import org.ridgelens.weather.client.KmaWeatherClient;
+import org.ridgelens.weather.model.WeatherSample;
+import org.ridgelens.weather.repository.WeatherRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 
 @Component
 @ConditionalOnProperty(name = "ridgelens.weather.import", havingValue = "true")
 class WeatherImport implements ApplicationRunner {
   private static final Logger LOG = LoggerFactory.getLogger(WeatherImport.class);
-  private final KmaWeather kma;
-  private final WeatherStore store;
+  private final KmaWeatherClient kma;
+  private final WeatherRepository store;
+  private final TransactionTemplate transaction;
 
-  WeatherImport(KmaWeather kma, WeatherStore store) {
+  WeatherImport(KmaWeatherClient kma, WeatherRepository store, TransactionTemplate transaction) {
     this.kma = kma;
     this.store = store;
+    this.transaction = transaction;
   }
 
   @Override
@@ -53,9 +61,7 @@ class WeatherImport implements ApplicationRunner {
     }
     if (args.containsOption("issue")) {
       var issue =
-          OffsetDateTime.parse(argument(args, "issue"))
-              .atZoneSameInstant(KmaWeather.SEOUL)
-              .toOffsetDateTime();
+          OffsetDateTime.parse(argument(args, "issue")).atZoneSameInstant(SEOUL).toOffsetDateTime();
       if (issue.isAfter(now)
           || !List.of(2, 5, 8, 11, 14, 17, 20, 23).contains(issue.getHour())
           || issue.getMinute() != 0
@@ -85,16 +91,20 @@ class WeatherImport implements ApplicationRunner {
       String code,
       OffsetDateTime from,
       OffsetDateTime to,
-      Supplier<List<KmaWeather.Sample>> request) {
-    List<KmaWeather.Sample> samples;
+      Supplier<List<WeatherSample>> request) {
+    List<WeatherSample> samples;
     try {
       samples = request.get();
-    } catch (KmaWeather.Failure e) {
+    } catch (KmaWeatherClient.Failure e) {
       return failure(kind, code, from, to, e.getMessage());
     } catch (JacksonException | DateTimeParseException e) {
       return failure(kind, code, from, to, "invalid_response");
     }
-    store.save(kind, code, from, to, samples);
+    transaction.executeWithoutResult(
+        status -> {
+          store.save(kind, code, samples);
+          store.attempt(kind, code, from, to, samples.isEmpty() ? "no_data" : "ok");
+        });
     LOG.info("KMA {} {} received {} element records", kind, code, samples.size());
     return true;
   }

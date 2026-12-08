@@ -1,23 +1,24 @@
-package org.ridgelens.mountain;
+package org.ridgelens.weather.repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.ridgelens.weather.dto.WeatherAttemptResponse;
+import org.ridgelens.weather.dto.WeatherReadingResponse;
+import org.ridgelens.weather.model.MountainWeatherSource;
+import org.ridgelens.weather.model.WeatherSample;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
-class WeatherStore {
-  private final JdbcTemplate db;
-  private final TransactionTemplate transaction;
+public class WeatherRepository {
+  private final JdbcTemplate jdbc;
 
-  WeatherStore(JdbcTemplate db, TransactionTemplate transaction) {
-    this.db = db;
-    this.transaction = transaction;
+  public WeatherRepository(JdbcTemplate jdbc) {
+    this.jdbc = jdbc;
   }
 
-  Source source(String mountain) {
-    return db.query(
+  public MountainWeatherSource source(String mountain) {
+    return jdbc.query(
         """
         SELECT m.longitude, m.latitude, m.elevation_m AS mountain_elevation,
                s.id, s.name, s.elevation_m,
@@ -31,7 +32,7 @@ class WeatherStore {
         """,
         rows -> {
           if (!rows.next()) return null;
-          return new Source(
+          return new MountainWeatherSource(
               rows.getDouble("longitude"),
               rows.getDouble("latitude"),
               rows.getObject("mountain_elevation", Double.class),
@@ -45,8 +46,8 @@ class WeatherStore {
         mountain);
   }
 
-  void registerNearestStation(String mountain) {
-    db.update(
+  public void registerNearestStation(String mountain) {
+    jdbc.update(
         """
         INSERT INTO mountain_weather_station (mountain_id, station_id, selection_reason)
         SELECT m.id, s.id, 'nearest_registered_asos'
@@ -59,21 +60,14 @@ class WeatherStore {
         mountain);
   }
 
-  void save(
-      String kind,
-      String code,
-      OffsetDateTime from,
-      OffsetDateTime to,
-      List<KmaWeather.Sample> batch) {
-    transaction.executeWithoutResult(
-        status -> {
-          db.query(
-              "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
-              rows -> {},
-              "KMA/" + kind + "/" + code);
-          for (var sample : batch) {
-            db.update(
-                """
+  public void save(String kind, String code, List<WeatherSample> batch) {
+    jdbc.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+        rows -> {},
+        "KMA/" + kind + "/" + code);
+    for (var sample : batch) {
+      jdbc.update(
+          """
             INSERT INTO weather_sample
               (provider, kind, source_code, element, issued_at, valid_at, value, unit,
                duration_minutes, status, raw_record)
@@ -84,29 +78,28 @@ class WeatherStore {
                 AND issued_at = ? AND valid_at = ?
               ORDER BY collected_at DESC, id DESC LIMIT 1)
             """,
-                kind,
-                code,
-                sample.element(),
-                sample.issued(),
-                sample.valid(),
-                sample.value(),
-                sample.unit(),
-                sample.minutes(),
-                sample.status(),
-                sample.raw(),
-                sample.raw(),
-                kind,
-                code,
-                sample.element(),
-                sample.issued(),
-                sample.valid());
-          }
-          attempt(kind, code, from, to, batch.isEmpty() ? "no_data" : "ok");
-        });
+          kind,
+          code,
+          sample.element(),
+          sample.issued(),
+          sample.valid(),
+          sample.value(),
+          sample.unit(),
+          sample.minutes(),
+          sample.status(),
+          sample.raw(),
+          sample.raw(),
+          kind,
+          code,
+          sample.element(),
+          sample.issued(),
+          sample.valid());
+    }
   }
 
-  void attempt(String kind, String code, OffsetDateTime from, OffsetDateTime to, String status) {
-    db.update(
+  public void attempt(
+      String kind, String code, OffsetDateTime from, OffsetDateTime to, String status) {
+    jdbc.update(
         """
         INSERT INTO weather_fetch_status
           (provider, kind, source_code, requested_from, requested_to, status)
@@ -122,14 +115,14 @@ class WeatherStore {
         status);
   }
 
-  List<Reading> readings(
+  public List<WeatherReadingResponse> readings(
       String kind,
       String code,
       OffsetDateTime from,
       OffsetDateTime to,
       OffsetDateTime asOf,
       boolean replay) {
-    return db.query(
+    return jdbc.query(
         """
         WITH available AS (
           SELECT * FROM weather_sample WHERE provider = 'KMA' AND kind = ? AND source_code = ?
@@ -143,7 +136,7 @@ class WeatherStore {
         ORDER BY element, valid_at, issued_at DESC, collected_at DESC, id DESC
         """,
         (row, i) ->
-            new Reading(
+            new WeatherReadingResponse(
                 row.getString("id"),
                 row.getString("element"),
                 row.getObject("issued_at", OffsetDateTime.class),
@@ -163,9 +156,9 @@ class WeatherStore {
         asOf);
   }
 
-  Attempt lastAttempt(
+  public WeatherAttemptResponse lastAttempt(
       String kind, String code, OffsetDateTime from, OffsetDateTime to, OffsetDateTime asOf) {
-    return db.query(
+    return jdbc.query(
         """
         SELECT status, attempted_at FROM weather_fetch_status
         WHERE provider = 'KMA' AND kind = ? AND source_code = ?
@@ -173,7 +166,7 @@ class WeatherStore {
         """,
         rows ->
             rows.next()
-                ? new Attempt(
+                ? new WeatherAttemptResponse(
                     rows.getString("status"), rows.getObject("attempted_at", OffsetDateTime.class))
                 : null,
         kind,
@@ -182,33 +175,4 @@ class WeatherStore {
         from,
         asOf);
   }
-
-  record Source(
-      double longitude,
-      double latitude,
-      Double mountainElevationM,
-      Integer stationId,
-      String stationName,
-      Double elevationM,
-      Double distanceM,
-      boolean overridden,
-      String selectionReason) {
-    KmaWeather.Grid grid() {
-      return KmaWeather.grid(longitude, latitude);
-    }
-  }
-
-  record Reading(
-      String id,
-      String element,
-      OffsetDateTime issuedAt,
-      OffsetDateTime validAt,
-      OffsetDateTime collectedAt,
-      Double value,
-      String unit,
-      int durationMinutes,
-      String status,
-      String rangeLabel) {}
-
-  record Attempt(String status, OffsetDateTime attemptedAt) {}
 }
