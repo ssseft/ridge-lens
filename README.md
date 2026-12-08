@@ -89,6 +89,26 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 
 QGIS 검수 묶음의 `README_QGIS_guide.txt`에는 해당 두 관측일의 NDVI에 구름·그림자 마스크를 적용하지 않았다고 기록되어 있다. 묶음 파일 SHA-256은 검수 출력 manifest의 품질 증빙에 저장한다. 안내 문서에는 원본 TIFF 파일명이나 체크섬이 없어 정확히 이 두 TIFF에 연결되는지는 확인되지 않았다. 따라서 manifest의 `quality_mask_status`는 `unknown`으로 유지한다.
 
+### 구간별 NDVI 통계 산출 및 적재 (05)
+
+Compose와 앞 단계의 영상 등록을 완료한 뒤, 저장소 루트에서 기존 검수용 Python 환경으로 실행한다. CLI는 PostGIS의 현재 구간을 읽고, 산에 연결된 영상 UUID와 로컬 TIFF의 SHA-256을 대조한다. 영상별 배치를 한 트랜잭션으로 저장하며 같은 분석 키를 재실행하면 기존 행을 재사용한다.
+
+```powershell
+$auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
+Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContinue
+& $auditPython -m unittest analysis.test_segment_stats
+& $auditPython -m analysis.segment_stats `
+  --mountain-id gwanaksan --asset-id c7789a00-8524-351f-a93a-015a341ae470 `
+  --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif --out data/verification/05-ndvi-stats/v2
+& $auditPython -m analysis.segment_stats `
+  --mountain-id gwanaksan --asset-id 42b5f248-7977-309e-8e4d-4e2ae15eb84a `
+  --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif --out data/verification/05-ndvi-stats/v2
+```
+
+영상 UUID는 03번의 산별 목록 API에서 확인한다. 기본 버퍼는 30m이며 CSV는 `segment-stats-<assetId>.csv`로 생성된다. CSV에는 영상 버전과 체크섬, 구간 원천 버전, 버퍼, 알고리즘 버전, 설정 해시가 기록된다. `--trails <GeoJSON>`을 사용하면 등록 조회와 DB 적재 없이 CSV를 계산할 수 있다.
+
+수치 존재 비율과 검증 유효 비율의 분모는 모두 버퍼 전체 대상 픽셀 수다. 구름·그림자 마스크가 미확인된 관악산 영상은 QA 통과 수와 검증 유효 비율을 NULL로 저장하며, 수치가 있는 평균은 `provisional`로 표시한다. 결측 사유는 CSV의 `missingReason`에 기록되고 DB에서는 대상·내부·수치·QA 통과 픽셀 수로 판별할 수 있다.
+
 ### 로컬 검사
 
 호스트에서 직접 검사할 경우 Node.js 22.12 이상인 22.x, `frontend/package.json`에 명시된 pnpm, JDK 17을 사용한다.
