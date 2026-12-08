@@ -5,13 +5,15 @@ import GeoJSON from 'ol/format/GeoJSON';
 import TileLayer from 'ol/layer/Tile';
 import WebGLTileLayer from 'ol/layer/WebGLTile';
 import VectorLayer from 'ol/layer/Vector';
+import { unByKey } from 'ol/Observable';
 import { fromLonLat } from 'ol/proj';
 import GeoTIFF from 'ol/source/GeoTIFF';
 import OSM from 'ol/source/OSM';
 import VectorSource from 'ol/source/Vector';
 import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { observationLabel, type RasterAsset } from './rasterAssets';
 import type { TrailCollection } from './trails';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
@@ -30,6 +32,7 @@ type TrailMapProps = {
   mountain: { id: string; longitude: number; latitude: number } | undefined;
   collection: TrailCollection | undefined;
   selectedId: string | undefined;
+  rasterAsset: RasterAsset | undefined;
   onSelect: (id: string | undefined) => void;
 };
 
@@ -37,32 +40,29 @@ export function TrailMap({
   mountain,
   collection,
   selectedId,
+  rasterAsset,
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
+  const rasterRequest = useMemo(
+    () => rasterAsset && { asset: rasterAsset },
+    [rasterAsset],
+  );
+  const [rasterResult, setRasterResult] = useState<{
+    request: NonNullable<typeof rasterRequest>;
+    status: 'ready' | 'error';
+  }>();
   const layers = useRef<{
     map: Map;
     source: VectorSource;
     ndviLayer: WebGLTileLayer;
   } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!target.current) return;
     const source = new VectorSource({ wrapX: false });
     const trailLayer = new VectorLayer({ source, style: trailStyle });
     const ndviLayer = new WebGLTileLayer({
-      source: new GeoTIFF({
-        sources: [
-          {
-            url: '/ndvi/gwanaksan-summer-2025-07-10.tif',
-            bands: [1],
-            nodata: -9999,
-          },
-        ],
-        normalize: false,
-        interpolate: false,
-        transition: 0,
-      }),
       style: {
         color: [
           'interpolate',
@@ -109,14 +109,63 @@ export function TrailMap({
     };
   }, [onSelect]);
 
+  useLayoutEffect(() => {
+    const layer = layers.current?.ndviLayer;
+    if (!layer || !rasterRequest) return;
+    const controller = new AbortController();
+    const source = new GeoTIFF({
+      sources: [
+        {
+          url: rasterRequest.asset.url,
+          bands: [1],
+          loader: (url, headers, signal) =>
+            fetch(url, {
+              headers,
+              signal: AbortSignal.any([signal, controller.signal]),
+            }),
+        },
+      ],
+      normalize: false,
+      interpolate: false,
+      transition: 0,
+    });
+    const fail = () => {
+      if (layer.getSource() !== source) return;
+      layer.setVisible(false);
+      layer.setSource(null);
+      controller.abort();
+      setRasterResult({ request: rasterRequest, status: 'error' });
+    };
+
+    const listeners = [
+      source.on('change', () => {
+        if (layer.getSource() !== source) return;
+        if (source.getState() === 'error') fail();
+        if (source.getState() === 'ready') {
+          layer.setVisible(true);
+          setRasterResult({ request: rasterRequest, status: 'ready' });
+        }
+      }),
+      source.on('tileloaderror', fail),
+    ];
+    layer.setSource(source);
+
+    return () => {
+      unByKey(listeners);
+      layer.setVisible(false);
+      layer.setSource(null);
+      controller.abort();
+      source.dispose();
+    };
+  }, [rasterRequest, onSelect]);
+
   useEffect(() => {
     const current = layers.current;
     if (!current) return;
-    const { map, source, ndviLayer } = current;
+    const { map, source } = current;
     const view = map.getView();
     view.cancelAnimations();
     source.clear(true);
-    ndviLayer.setVisible(mountain?.id === 'gwanaksan');
     if (!mountain) return;
 
     if (collection?.features.length) {
@@ -146,7 +195,8 @@ export function TrailMap({
     return () => feature.setStyle(undefined);
   }, [collection, selectedId]);
 
-  const showNdvi = mountain?.id === 'gwanaksan';
+  const rasterStatus =
+    rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
 
   return (
     <section className="map-shell" aria-label="산행 지도">
@@ -157,10 +207,26 @@ export function TrailMap({
         aria-label="OpenStreetMap, NDVI 및 등산로 지도"
         tabIndex={0}
       />
-      {showNdvi && (
-        <aside className="map-legend" aria-label="NDVI 범례">
-          <strong>여름 NDVI · 2025.07.10</strong>
+      {rasterAsset && rasterStatus !== 'ready' && (
+        <div className="map-legend" role="status">
+          {rasterStatus === 'error'
+            ? 'NDVI 영상을 불러오지 못했습니다.'
+            : 'NDVI 영상을 불러오는 중입니다.'}
+        </div>
+      )}
+      {rasterAsset && rasterStatus === 'ready' && (
+        <aside
+          className="map-legend"
+          aria-label="NDVI 범례"
+          data-asset-id={rasterAsset.assetId}
+        >
+          <strong>{observationLabel(rasterAsset.observedOn)} NDVI</strong>
           <span className="map-legend-caption">식생지수 · NoData 투명</span>
+          {rasterAsset.qualityStatus === 'UNKNOWN' && (
+            <span className="map-legend-caption">
+              구름·그림자 마스크 미확인
+            </span>
+          )}
           <div className="ndvi-ramp" aria-hidden="true" />
           <div className="ndvi-labels" aria-hidden="true">
             <span>-1</span>

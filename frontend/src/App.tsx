@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { observationLabel, useRasterAssets } from './rasterAssets';
 import { TrailMap } from './TrailMap';
 import { type Trail, useTrails } from './trails';
 
@@ -43,7 +44,9 @@ export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
+  const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const trails = useTrails(selection);
+  const rasterAssets = useRasterAssets(selection);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +74,19 @@ export function App() {
 
   const mountains = list.status === 'ready' ? list.mountains : [];
   const mountain = mountains.find(({ id }) => id === selection?.id);
+  const assets = rasterAssets?.status === 'ready' ? rasterAssets.assets : [];
+  // The API orders observations by date, then by asset ID.
+  const selectedAsset =
+    assets.find(({ assetId }) => assetId === selectedAssetId) ?? assets.at(-1);
+  const rasterStatus = !mountain
+    ? ''
+    : !rasterAssets
+      ? 'NDVI 관측 목록을 불러오는 중입니다.'
+      : rasterAssets.status === 'error'
+        ? 'NDVI 관측 목록을 불러오지 못했습니다.'
+        : assets.length === 0
+          ? '등록된 NDVI 관측이 없습니다.'
+          : '';
   const collection = trails?.status === 'ready' ? trails.collection : undefined;
   const selectedTrail = collection?.features.find(
     ({ id }) => id === selectedTrailId,
@@ -109,6 +125,7 @@ export function App() {
               onChange={(event) => {
                 setSelection({ id: event.target.value });
                 setSelectedTrailId(undefined);
+                setSelectedAssetId(undefined);
               }}
               disabled={mountains.length === 0}
               aria-describedby="mountain-status"
@@ -129,6 +146,28 @@ export function App() {
           <label htmlFor="hike-time">산행 일시</label>
           <input id="hike-time" type="datetime-local" />
         </div>
+        <div className="field">
+          <label htmlFor="ndvi-observation">NDVI 관측</label>
+          <div className="select-wrap">
+            <select
+              id="ndvi-observation"
+              value={selectedAsset?.assetId ?? ''}
+              disabled={assets.length === 0}
+              aria-describedby="ndvi-list-status"
+              onChange={(event) => setSelectedAssetId(event.target.value)}
+            >
+              {assets.length === 0 && <option value="">관측 영상 없음</option>}
+              {assets.map(({ assetId, observedOn }) => (
+                <option key={`${selection?.id}:${assetId}`} value={assetId}>
+                  {observationLabel(observedOn)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="status" id="ndvi-list-status" role="status">
+            {rasterStatus}
+          </div>
+        </div>
         <div className="status" role="status">
           {trailStatus}
         </div>
@@ -138,6 +177,7 @@ export function App() {
         mountain={mountain}
         collection={collection}
         selectedId={selectedTrail?.id}
+        rasterAsset={selectedAsset}
         onSelect={setSelectedTrailId}
       />
     </main>
