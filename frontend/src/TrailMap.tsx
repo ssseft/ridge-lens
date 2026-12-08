@@ -14,6 +14,7 @@ import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observationLabel, type RasterAsset } from './rasterAssets';
+import type { SunlightWindow } from './sunlight';
 import type { TrailCollection } from './trails';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
@@ -26,6 +27,12 @@ const selectedStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 9 }), zIndex: 1 }),
   new Style({ stroke: new Stroke({ color: '#bc4c09', width: 6 }), zIndex: 2 }),
 ];
+const sunStyles = ['#605974', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
+  (color) => [
+    trailStyle[0],
+    new Style({ stroke: new Stroke({ color, width: 4 }) }),
+  ],
+);
 const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 
 type TrailMapProps = {
@@ -33,6 +40,7 @@ type TrailMapProps = {
   collection: TrailCollection | undefined;
   selectedId: string | undefined;
   rasterAsset: RasterAsset | undefined;
+  sunlight: SunlightWindow | undefined;
   onSelect: (id: string | undefined) => void;
 };
 
@@ -41,6 +49,7 @@ export function TrailMap({
   collection,
   selectedId,
   rasterAsset,
+  sunlight,
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
@@ -56,6 +65,7 @@ export function TrailMap({
     map: Map;
     source: VectorSource;
     ndviLayer: WebGLTileLayer;
+    trailLayer: VectorLayer<VectorSource>;
   } | null>(null);
 
   useLayoutEffect(() => {
@@ -92,7 +102,7 @@ export function TrailMap({
       }),
       controls: defaultControls({ attributionOptions: { collapsible: false } }),
     });
-    layers.current = { map, source, ndviLayer };
+    layers.current = { map, source, ndviLayer, trailLayer };
 
     map.on('singleclick', (event) => {
       const id = map.forEachFeatureAtPixel(
@@ -195,11 +205,33 @@ export function TrailMap({
     return () => feature.setStyle(undefined);
   }, [collection, selectedId]);
 
+  useEffect(() => {
+    const layer = layers.current?.trailLayer;
+    if (!layer) return;
+    if (!sunlight?.analysisId) {
+      layer.setStyle(trailStyle);
+      return;
+    }
+    layer.setStyle((feature) => {
+      const minutes =
+        sunlight.segments[String(feature.getId())]?.meanSunMinutes;
+      if (minutes === null || minutes === undefined) return sunStyles[0];
+      return sunStyles[1 + Math.min(3, Math.floor(minutes / 15))];
+    });
+  }, [sunlight]);
+
   const rasterStatus =
     rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
 
   return (
     <section className="map-shell" aria-label="산행 지도">
+      {sunlight?.analysisId && (
+        <div className="sunlight-legend" data-analysis-id={sunlight.analysisId}>
+          <strong>잠재 직사 일조</strong>
+          <span>회색 · 자료 없음</span>
+          <span>보라 → 노랑 · 0–60분</span>
+        </div>
+      )}
       <div
         className="map"
         ref={target}

@@ -39,10 +39,13 @@ WITH snapshot AS (
 """
 
 
-def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
+def segment_pixels(src, projected_line, buffer_m):
     buffered = projected_line.buffer(buffer_m)
     window = geometry_window(src, [mapping(buffered)], boundless=True)
-    band = src.read(1, window=window, boundless=True, masked=True)
+    boundless = (window.row_off < 0 or window.col_off < 0 or
+                 window.row_off + window.height > src.height or
+                 window.col_off + window.width > src.width)
+    band = src.read(1, window=window, boundless=boundless, masked=True)
     values = band.data
     target = geometry_mask(
         [mapping(buffered)], values.shape, src.window_transform(window),
@@ -52,6 +55,12 @@ def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
     row += int(window.row_off)
     col += int(window.col_off)
     inside = target & (row >= 0) & (row < src.height) & (col >= 0) & (col < src.width)
+    return window, band, target, inside
+
+
+def summarize_segment(src, projected_line, buffer_m, quality_mask=None):
+    _, band, target, inside = segment_pixels(src, projected_line, buffer_m)
+    values = band.data
     numeric = inside & ~np.ma.getmaskarray(band) & np.isfinite(values)
     if src.nodata is not None:
         numeric &= values != src.nodata
@@ -173,7 +182,7 @@ def run_psql(args, sql, *, capture=False, **variables):
         "sh", "-X", "-qAt", "-w", "-v", "ON_ERROR_STOP=1", "-f", "-",
     ]
     for name, value in {
-        "mountain_id": args.mountain_id, "asset_id": args.asset_id, **variables,
+        "mountain_id": args.mountain_id, "asset_id": getattr(args, "asset_id", None), **variables,
     }.items():
         command.extend(["-v", f"{name}={value}"])
     result = subprocess.run(
