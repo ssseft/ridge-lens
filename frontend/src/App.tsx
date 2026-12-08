@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { observationLabel, useRasterAssets } from './rasterAssets';
+import { SegmentNdviDetails } from './SegmentNdvi';
 import { TrailMap } from './TrailMap';
 import { type Trail, useTrails } from './trails';
 
@@ -20,7 +21,13 @@ const lengthFormat = new Intl.NumberFormat('ko-KR', {
   unitDisplay: 'short',
 });
 
-function TrailDetails({ trail }: { trail: Trail }) {
+function TrailDetails({
+  trail,
+  assetId,
+}: {
+  trail: Trail;
+  assetId: string | undefined;
+}) {
   const { name, lengthM, difficulty, surface, sourceReferenceDate } =
     trail.properties;
   return (
@@ -36,6 +43,14 @@ function TrailDetails({ trail }: { trail: Trail }) {
         <dt>자료 기준일</dt>
         <dd>{sourceReferenceDate ?? '자료 없음'}</dd>
       </dl>
+      {assetId && (
+        <SegmentNdviDetails
+          key={JSON.stringify([trail.properties.mountainId, trail.id, assetId])}
+          mountainId={trail.properties.mountainId}
+          segmentId={trail.id}
+          assetId={assetId}
+        />
+      )}
     </section>
   );
 }
@@ -171,7 +186,12 @@ export function App() {
         <div className="status" role="status">
           {trailStatus}
         </div>
-        {selectedTrail && <TrailDetails trail={selectedTrail} />}
+        {selectedTrail && (
+          <TrailDetails
+            trail={selectedTrail}
+            assetId={selectedAsset?.assetId}
+          />
+        )}
       </aside>
       <TrailMap
         mountain={mountain}

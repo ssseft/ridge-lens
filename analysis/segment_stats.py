@@ -193,7 +193,7 @@ def load_snapshot(args):
     return json.loads(output)
 
 
-def store_stats(args, rows, snapshot_hash):
+def store_stats(args, rows, snapshot_hash, *, activate=False):
     payload = io.StringIO(newline="")
     fields = (
         "segmentId", "assetId", "algorithmVersion", "configHash",
@@ -220,13 +220,24 @@ COPY stats_batch (
         + """\\.
 INSERT INTO segment_ndvi_stats SELECT * FROM stats_batch
 ON CONFLICT (segment_id, asset_id, algorithm_version, config_hash) DO NOTHING;
+"""
+        + ("""
+INSERT INTO active_segment_ndvi (mountain_id, asset_id, algorithm_version, config_hash)
+VALUES (:'mountain_id', :'asset_id', :'algorithm_version', :'config_hash')
+ON CONFLICT (mountain_id, asset_id) DO UPDATE
+SET (algorithm_version, config_hash) = (EXCLUDED.algorithm_version, EXCLUDED.config_hash);
+""" if activate else "")
+        + """
 COMMIT;
 \\else
 DO $$ BEGIN RAISE EXCEPTION 'Registered asset or trail snapshot changed during analysis'; END $$;
 \\endif
 """
     )
-    run_psql(args, sql, snapshot_hash=snapshot_hash)
+    run_psql(
+        args, sql, snapshot_hash=snapshot_hash,
+        algorithm_version=rows[0]["algorithmVersion"], config_hash=rows[0]["configHash"],
+    )
 
 
 def main():
@@ -235,12 +246,15 @@ def main():
     parser.add_argument("--trails", type=Path, help="GeoJSON input for offline CSV calculation")
     parser.add_argument("--mountain-id", help="Mountain ID for analysis from PostGIS")
     parser.add_argument("--asset-id", type=UUID, help="Registered NDVI asset UUID")
+    parser.add_argument("--activate", action="store_true", help="Select this batch for the segment details API")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--buffer-m", type=float, default=30)
     args = parser.parse_args()
     registered = args.mountain_id is not None and args.asset_id is not None
     if (args.trails and (args.mountain_id or args.asset_id)) or (not args.trails and not registered):
         parser.error("Use --trails for offline calculation or --mountain-id and --asset-id to store results")
+    if args.activate and not registered:
+        parser.error("--activate requires a registered asset")
     try:
         if registered:
             trails, snapshot_hash = load_snapshot(args)
@@ -254,7 +268,7 @@ def main():
             writer.writeheader()
             writer.writerows(rows)
         if registered:
-            store_stats(args, rows, snapshot_hash)
+            store_stats(args, rows, snapshot_hash, activate=args.activate)
         print(f"{len(rows)} segment results: {output}")
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"NDVI statistics failed: {error}\n")

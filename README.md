@@ -109,6 +109,16 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 
 수치 존재 비율과 검증 유효 비율의 분모는 모두 버퍼 전체 대상 픽셀 수다. 구름·그림자 마스크가 미확인된 관악산 영상은 QA 통과 수와 검증 유효 비율을 NULL로 저장하며, 수치가 있는 평균은 `provisional`로 표시한다. 결측 사유는 CSV의 `missingReason`에 기록되고 DB에서는 대상·내부·수치·QA 통과 픽셀 수로 판별할 수 있다.
 
+### 구간 NDVI 상세 조회 (06)
+
+Flyway V7 적용 후, 검수한 영상의 계산 명령에 `--activate`를 붙여 구간 상세에서 사용할 배치를 선택한다. 기존 통계와 계산 키가 같으면 저장된 결과를 재사용하며, 산과 영상별 활성 버전 선택은 통계 적재와 같은 트랜잭션에서 처리한다. 위 관악산 명령 두 개에 각각 이 플래그를 붙이면 여름·겨울 통계가 모두 조회된다.
+
+```powershell
+curl.exe -fsS 'http://localhost:5173/api/mountains/gwanaksan/trails/1/ndvi?assetId=c7789a00-8524-351f-a93a-015a341ae470'
+```
+
+응답의 `numericRatio`·`validRatio` 범위는 0~1이며, 미확인 값은 `null`이다. 구간·영상이 산에 없으면 404, 조합이 유효하고 활성 통계가 아직 없으면 200과 `NOT_COMPUTED`를 반환한다.
+
 ### 로컬 검사
 
 호스트에서 직접 검사할 경우 Node.js 22.12 이상인 22.x, `frontend/package.json`에 명시된 pnpm, JDK 17을 사용한다.

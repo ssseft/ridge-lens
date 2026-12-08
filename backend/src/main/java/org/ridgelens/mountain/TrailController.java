@@ -3,10 +3,12 @@ package org.ridgelens.mountain;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -61,6 +63,72 @@ public class TrailController {
   }
 
   public record TrailCollection(String type, List<TrailFeature> features) {}
+
+  @GetMapping("/api/mountains/{mountainId}/trails/{segmentId}/ndvi")
+  public SegmentNdvi ndvi(
+      @PathVariable("mountainId") String mountainId,
+      @PathVariable("segmentId") long segmentId,
+      @RequestParam("assetId") UUID assetId) {
+    return jdbc.query(
+        """
+        SELECT a.observed_on, s.algorithm_version, s.mean_ndvi, s.numeric_coverage,
+               s.valid_coverage, s.quality_mask_status, s.mean_status, s.n_target, s.n_inside,
+               s.n_numeric
+        FROM trail_segments t
+        JOIN mountain_raster_assets m ON m.mountain_id = t.mountain_id
+        JOIN raster_assets a ON a.asset_id = m.asset_id AND a.dataset_key = 'NDVI'
+        LEFT JOIN active_segment_ndvi v
+               ON v.mountain_id = m.mountain_id AND v.asset_id = m.asset_id
+        LEFT JOIN segment_ndvi_stats s
+               ON s.segment_id = t.id AND s.asset_id = v.asset_id
+              AND s.algorithm_version = v.algorithm_version AND s.config_hash = v.config_hash
+        WHERE t.mountain_id = ? AND t.id = ? AND m.asset_id = ?
+        """,
+        rows -> {
+          if (!rows.next()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "NDVI reference not found");
+          }
+          String version = rows.getString("algorithm_version");
+          Double mean = rows.getObject("mean_ndvi", Double.class);
+          String status;
+          if (version == null) {
+            status = "NOT_COMPUTED";
+          } else if (mean != null) {
+            status =
+                rows.getString("mean_status").equals("provisional") ? "PROVISIONAL" : "VERIFIED";
+          } else if (rows.getInt("n_target") == 0) {
+            status = "NO_TARGET_PIXELS";
+          } else if (rows.getInt("n_inside") == 0) {
+            status = "OUTSIDE_RASTER";
+          } else if (rows.getInt("n_numeric") == 0) {
+            status = "NO_NUMERIC_PIXELS";
+          } else {
+            status = "NO_QA_PASSED_PIXELS";
+          }
+          return new SegmentNdvi(
+              assetId,
+              rows.getObject("observed_on", LocalDate.class),
+              version,
+              mean,
+              rows.getObject("numeric_coverage", Double.class),
+              rows.getObject("valid_coverage", Double.class),
+              rows.getString("quality_mask_status"),
+              status);
+        },
+        mountainId,
+        segmentId,
+        assetId);
+  }
+
+  public record SegmentNdvi(
+      UUID assetId,
+      LocalDate observedOn,
+      String algorithmVersion,
+      Double mean,
+      Double numericRatio,
+      Double validRatio,
+      String qualityStatus,
+      String status) {}
 
   public record TrailFeature(
       String type, String id, JsonNode geometry, TrailProperties properties) {}
