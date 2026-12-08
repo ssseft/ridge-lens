@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react';
 export type RasterAsset = {
   assetId: string;
   observedOn: string;
+  season: Season;
+  seasonYear: number;
+  source: string | null;
   qualityStatus: string;
   url: string;
 };
@@ -43,10 +46,19 @@ export function useRasterAssets(selection: MountainSelection | undefined) {
   return result?.selection === selection ? result : undefined;
 }
 
-const seasons = ['겨울', '봄', '여름', '가을'];
+export const seasonLabels = {
+  spring: '봄',
+  summer: '여름',
+  autumn: '가을',
+  winter: '겨울',
+};
 
-export function observationLabel(observedOn: string) {
-  const month = Number(observedOn.slice(5, 7));
-  const season = seasons[Math.floor(month / 3) % seasons.length];
-  return `${season} · ${observedOn}`;
+export type Season = keyof typeof seasonLabels;
+
+export function observationLabel({
+  season,
+  seasonYear,
+  observedOn,
+}: RasterAsset) {
+  return `${seasonYear}년 ${seasonLabels[season]} · ${observedOn}`;
 }

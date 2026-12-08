@@ -1,0 +1,11 @@
+{
+  "mountain_id": "bukhansan",
+  "source_dataset": "forest-trails",
+  "source_version": "2016-12-31-bukhansan-v1",
+  "encoding": "CP949",
+  "bounds": [126.92, 37.58, 127.03, 37.72],
+  "archives": {
+    "113050202": "113050202.zip",
+    "114100801": "114100801.zip"
+  }
+}

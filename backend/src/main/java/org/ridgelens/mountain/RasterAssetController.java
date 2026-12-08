@@ -61,6 +61,33 @@ public class RasterAssetController {
     String dataset = "NDVI";
     String version = required(m, "source_version");
     String tile = required(m, "asset_id");
+    LocalDate observedOn;
+    try {
+      observedOn = LocalDate.parse(required(m, "observed_on"));
+    } catch (java.time.format.DateTimeParseException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid observed_on");
+    }
+    String defaultSeason =
+        switch (observedOn.getMonthValue()) {
+          case 3, 4, 5 -> "spring";
+          case 6, 7, 8 -> "summer";
+          case 9, 10, 11 -> "autumn";
+          default -> "winter";
+        };
+    String season = m.path("season").asText(defaultSeason);
+    JsonNode year = m.path("season_year");
+    if (!java.util.Set.of("spring", "summer", "autumn", "winter").contains(season)
+        || (!year.isMissingNode() && (!year.isIntegralNumber() || !year.canConvertToInt()))) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid representative season");
+    }
+    int seasonYear =
+        year.isMissingNode()
+            ? observedOn.getYear() + (observedOn.getMonthValue() == 12 ? 1 : 0)
+            : year.intValue();
+    if (seasonYear < 1 || seasonYear > 9999) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid representative season");
+    }
+    String sourceLabel = m.path("source_label").asText("").strip();
     String sha = required(m, "sha256").toLowerCase();
     if (!sha.matches("[0-9a-f]{64}") || file.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid raster or SHA-256");
@@ -122,14 +149,14 @@ public class RasterAssetController {
             jdbc.update(
                 """
             INSERT INTO raster_assets(asset_id,dataset_key,version,tile_key,observed_on,source_crs,
-              pixel_size_x,pixel_size_y,nodata,footprint,storage_key,sha256,quality_status)
-            VALUES (?,?,?,?,?,?,?, ?,?,ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(?),?),4326),?,?,?)
+              pixel_size_x,pixel_size_y,nodata,footprint,storage_key,sha256,quality_status,source_label)
+            VALUES (?,?,?,?,?,?,?, ?,?,ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(?),?),4326),?,?,?,?)
             """,
                 assetId,
                 dataset,
                 version,
                 tile,
-                LocalDate.parse(required(m, "observed_on")),
+                observedOn,
                 crs,
                 Math.abs(a.get(0).asDouble()),
                 Math.abs(a.get(4).asDouble()),
@@ -138,12 +165,24 @@ public class RasterAssetController {
                 epsg,
                 key,
                 sha,
-                m.path("quality_mask_status").asText("unknown").toUpperCase());
+                m.path("quality_mask_status").asText("unknown").toUpperCase(),
+                sourceLabel.isEmpty() ? null : sourceLabel);
+          }
+          if (!sourceLabel.isEmpty() && !previous.isEmpty()) {
+            jdbc.update(
+                "UPDATE raster_assets SET source_label=? WHERE asset_id=? AND source_label IS NULL",
+                sourceLabel,
+                assetId);
           }
           jdbc.update(
-              "INSERT INTO mountain_raster_assets(mountain_id,asset_id) VALUES (?,?) ON CONFLICT DO NOTHING",
+              """
+              INSERT INTO mountain_raster_assets(mountain_id,asset_id,season,season_year)
+              VALUES (?,?,?,?) ON CONFLICT DO NOTHING
+              """,
               mountain,
-              assetId);
+              assetId,
+              season,
+              seasonYear);
           return new Registration(assetId.toString(), !previous.isEmpty());
         });
   }
@@ -171,7 +210,7 @@ public class RasterAssetController {
     }
     return jdbc.query(
         """
-        SELECT a.asset_id, a.observed_on, a.quality_status
+        SELECT a.asset_id, a.observed_on, m.season, m.season_year, a.source_label, a.quality_status
         FROM raster_assets a JOIN mountain_raster_assets m USING (asset_id)
         WHERE m.mountain_id = ? AND a.dataset_key = ?
         ORDER BY a.observed_on, a.asset_id
@@ -180,6 +219,9 @@ public class RasterAssetController {
             new RasterAsset(
                 rs.getString("asset_id"),
                 rs.getObject("observed_on", LocalDate.class),
+                rs.getString("season"),
+                rs.getInt("season_year"),
+                rs.getString("source_label"),
                 rs.getString("quality_status"),
                 "/api/raster-assets/" + rs.getString("asset_id") + "/content"),
         mountainId,
@@ -245,7 +287,13 @@ public class RasterAssetController {
   }
 
   public record RasterAsset(
-      String assetId, LocalDate observedOn, String qualityStatus, String url) {}
+      String assetId,
+      LocalDate observedOn,
+      String season,
+      int seasonYear,
+      String source,
+      String qualityStatus,
+      String url) {}
 
   public record Registration(String assetId, boolean alreadyRegistered) {}
 }

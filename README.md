@@ -119,6 +119,8 @@ curl.exe -fsS 'http://localhost:5173/api/mountains/gwanaksan/trails/1/ndvi?asset
 
 응답의 `numericRatio`·`validRatio` 범위는 0~1이며, 미확인 값은 `null`이다. 구간·영상이 산에 없으면 404, 조합이 유효하고 활성 통계가 아직 없으면 200과 `NOT_COMPUTED`를 반환한다.
 
+11–12번의 북한산 적재, 사계절 NDVI 데이터 준비와 검산 절차는 [북한산과 사계절 NDVI 검증](docs/mountain-season-verification.md)에 있다.
+
 ### 로컬 검사
 
 호스트에서 직접 검사할 경우 Node.js 22.12 이상인 22.x, `frontend/package.json`에 명시된 pnpm, JDK 17을 사용한다.
