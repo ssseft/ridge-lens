@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { HikeComparison } from './HikeComparison';
 import {
   observationLabel,
   type RasterAsset,
@@ -74,6 +75,7 @@ export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
+  const [referenceId, setReferenceId] = useState<string>();
   const [season, setSeason] = useState<Season>();
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [hikeDate, setHikeDate] = useState('');
@@ -133,6 +135,9 @@ export function App() {
   const selectedTrail = collection?.features.find(
     ({ id }) => id === selectedTrailId,
   );
+  const referenceTrail = collection?.features.find(
+    ({ id }) => id === referenceId,
+  );
   const segmentSun =
     selectedTrail && sunlight?.data?.segments[selectedTrail.id];
   const trailStatus = !mountain
@@ -169,6 +174,7 @@ export function App() {
               onChange={(event) => {
                 setSelection({ id: event.target.value });
                 setSelectedTrailId(undefined);
+                setReferenceId(undefined);
                 setSeason(undefined);
                 setSelectedAssetId(undefined);
               }}
@@ -285,6 +291,38 @@ export function App() {
         {selectedTrail && (
           <>
             <TrailDetails trail={selectedTrail} asset={selectedAsset} />
+            <section className="trail-details" aria-label="비교 구간 선택">
+              {referenceTrail ? (
+                <>
+                  <p>
+                    A ·{' '}
+                    {referenceTrail.properties.name ??
+                      `구간 ${referenceTrail.id}`}
+                  </p>
+                  <p>
+                    {referenceId === selectedTrail.id
+                      ? '지도에서 B 구간을 선택하세요.'
+                      : `B · ${selectedTrail.properties.name ?? `구간 ${selectedTrail.id}`}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setReferenceId(undefined)}
+                  >
+                    비교 해제
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setReferenceId(selectedTrail.id)}
+                >
+                  이 구간을 A로 지정
+                </button>
+              )}
+              {referenceTrail && !hikeTime && (
+                <p>비교할 산행 날짜와 시간을 선택하세요.</p>
+              )}
+            </section>
             {segmentSun && (
               <section
                 className="trail-details"
@@ -300,6 +338,20 @@ export function App() {
                   <p>유효 셀 {(segmentSun.coverage * 100).toFixed(1)}%</p>
                 )}
               </section>
+            )}
+            {hikeTime && mountain && (
+              <HikeComparison
+                mountainId={mountain.id}
+                segmentId={selectedTrail.id}
+                referenceId={
+                  referenceTrail && referenceId !== selectedTrail.id
+                    ? referenceId
+                    : undefined
+                }
+                hikeTime={hikeTime}
+                assetId={selectedAsset?.assetId}
+                season={selectedSeason}
+              />
             )}
           </>
         )}

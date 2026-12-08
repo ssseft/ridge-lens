@@ -27,6 +27,7 @@ services:
       RIDGELENS_DB_USER: ${POSTGRES_USER:-ridgelens}
       RIDGELENS_DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
       RIDGELENS_RASTER_DIR: /var/lib/ridgelens/rasters
+      KMA_API_KEY: ${KMA_API_KEY:-}
     volumes:
       - raster-data:/var/lib/ridgelens/rasters
     depends_on:
