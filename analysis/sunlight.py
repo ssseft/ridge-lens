@@ -99,8 +99,11 @@ def main():
         parser.error("Terrain service AOI has no elevation samples")
     altitude = float(np.nanmedian(z))
     lon, lat = t["center"]
+    # Cache build duration varies between runs with identical terrain.
+    terrain_config = {key: value for key, value in t.items() if key != "elapsedSeconds"}
+    terrain_hash = hashlib.sha256(json.dumps(terrain_config, sort_keys=True).encode()).hexdigest()
     config = {"version": "potential-direct-sun-v1", "timezone": TIMEZONE, "pvlib": pvlib.__version__,
-              "terrainVersion": t["version"], "terrainSha256": sha256(args.terrain_manifest),
+              "terrainVersion": t["version"], "terrainSha256": terrain_hash,
               "dsmSha256": t["dsmSha256"], "trailSha256": t["trailSha256"],
               "mountainId": t["mountainId"], "bufferM": t["bufferM"],
               "start": start.isoformat(), "end": end.isoformat(), "stepMinutes": args.step_minutes,
@@ -144,6 +147,7 @@ def main():
     requested = (end - start).total_seconds() / 60
     save_result(out / "total.tif", total_sun, total_valid, requested, t)
     write_json(manifest, {**config, "analysisId": analysis_id, "windows": buckets,
+                          "terrainManifestSha256": sha256(args.terrain_manifest),
                           "maxSolarDirectionDifferenceDeg": max_direction_error,
                           "maxAllowedSolarDirectionDifferenceDeg": 0.5,
                           "total": {"start": start.isoformat(), "end": end.isoformat(),

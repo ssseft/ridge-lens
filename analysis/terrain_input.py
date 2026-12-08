@@ -27,6 +27,11 @@ def write_json(path, document):
     temporary.replace(path)
 
 
+def whole_metres(value):
+    # Give default and explicitly supplied whole-metre values the same manifest encoding.
+    return int(value) if float(value).is_integer() else value
+
+
 def build_areas(lines, metric_crs, service_buffer_m, halo_m):
     crs = CRS.from_user_input(metric_crs)
     if not crs.is_projected or any(axis.unit_conversion_factor != 1 for axis in crs.axis_info[:2]):
@@ -128,7 +133,7 @@ def main():
                           "mountainId": args.mountain_id, "trailSha256": sha256(args.trails),
                           "dsm": output.name, "dsmSha256": sha256(output), "sources": sources,
                           "algorithm": "dsm-grid-v1", "heightUnit": "m", "nodata": "NaN",
-                          "bufferM": args.buffer_m, "radiusM": args.radius_m,
+                          "bufferM": whole_metres(args.buffer_m), "radiusM": whole_metres(args.radius_m),
                           "resampling": {"height": "bilinear", "validity": "nearest"},
                           "coverage": reports, "ready": reports["horizon"]["complete"]})
     print(json.dumps(reports, indent=2))

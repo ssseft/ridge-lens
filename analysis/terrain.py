@@ -13,7 +13,7 @@ from pyproj import Geod, Transformer
 from rasterio.features import geometry_mask, geometry_window
 from rasterio.warp import transform_geom
 
-from .terrain_input import sha256, write_json
+from .terrain_input import sha256, whole_metres, write_json
 
 
 def derive_slope_aspect(z, dx, dy):
@@ -103,7 +103,7 @@ def main():
     if not (0 < radius <= grid["radiusM"]) or args.azimuth_step <= 0 or 360 % args.azimuth_step:
         parser.error("Radius must fit the DSM halo and azimuth step must divide 360")
     config = {"gridSha256": sha256(args.grid_manifest), "aoiSha256": sha256(source / "aoi.geojson"),
-              "radiusM": radius, "azimuthStep": args.azimuth_step, "algorithm": "horizon-ray-v1"}
+              "radiusM": whole_metres(radius), "azimuthStep": args.azimuth_step, "algorithm": "horizon-ray-v1"}
     if sha256(source / grid["dsm"]) != grid["dsmSha256"]:
         parser.error("DSM checksum mismatch")
     version = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
