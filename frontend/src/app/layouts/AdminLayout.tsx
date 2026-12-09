@@ -4,13 +4,17 @@ export function AdminLayout({
   children,
   adminOpen,
   onAdminToggle,
+  analysisOpen = false,
 }: {
   children: ReactNode;
   adminOpen: boolean;
   onAdminToggle: () => void;
+  analysisOpen?: boolean;
 }) {
   return (
-    <div className="workspace">
+    <div
+      className={analysisOpen ? 'workspace analysis-workspace' : 'workspace'}
+    >
       <header className="masthead">
         <div className="brand">
           <span className="wordmark">RidgeLens</span>
