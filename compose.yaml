@@ -30,6 +30,7 @@ services:
       KMA_API_KEY: ${KMA_API_KEY:-}
       RIDGELENS_OPERATIONS_DIR: /var/lib/ridgelens/operations
       RIDGELENS_SESSION_SECURE: ${RIDGELENS_SESSION_SECURE:-false}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     volumes:
       - raster-data:/var/lib/ridgelens/rasters
       - operations-data:/var/lib/ridgelens/operations
