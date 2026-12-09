@@ -8,4 +8,5 @@ public record RasterAssetRow(
     String season,
     int seasonYear,
     String source,
-    String qualityStatus) {}
+    String qualityStatus,
+    int revision) {}

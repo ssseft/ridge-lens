@@ -20,7 +20,8 @@ public class NdviController {
   public SegmentNdviResponse ndvi(
       @PathVariable("mountainId") String mountainId,
       @PathVariable("segmentId") long segmentId,
-      @RequestParam("assetId") UUID assetId) {
-    return service.ndvi(mountainId, segmentId, assetId);
+      @RequestParam("assetId") UUID assetId,
+      @RequestParam(name = "revision", required = false) Integer revision) {
+    return service.ndvi(mountainId, segmentId, assetId, revision);
   }
 }

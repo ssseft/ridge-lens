@@ -25,6 +25,10 @@ public class RasterRepository {
         tile);
   }
 
+  public void lockRegistration(UUID assetId) {
+    jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", r -> {}, "raster/" + assetId);
+  }
+
   public void insert(RasterMetadata m) {
     jdbc.update(
         """
@@ -70,7 +74,7 @@ public class RasterRepository {
 
   public List<String> storageKeys(UUID assetId) {
     return jdbc.query(
-        "SELECT storage_key FROM raster_assets WHERE asset_id = ?",
+        "SELECT a.storage_key FROM raster_assets a WHERE a.asset_id = ? AND EXISTS (SELECT 1 FROM mountain_raster_assets m WHERE m.asset_id=a.asset_id AND m.published)",
         (rs, row) -> rs.getString(1),
         assetId);
   }
@@ -78,9 +82,11 @@ public class RasterRepository {
   public List<RasterAssetRow> list(String mountainId, String type) {
     return jdbc.query(
         """
-        SELECT a.asset_id, a.observed_on, m.season, m.season_year, a.source_label, a.quality_status
+        SELECT a.asset_id, a.observed_on, m.season, m.season_year, a.source_label, a.quality_status,
+               COALESCE(p.revision, 0) AS revision
         FROM raster_assets a JOIN mountain_raster_assets m USING (asset_id)
-        WHERE m.mountain_id = ? AND a.dataset_key = ?
+        LEFT JOIN analysis_publications p ON p.scope = 'NDVI/' || m.mountain_id || '/' || m.asset_id
+        WHERE m.mountain_id = ? AND a.dataset_key = ? AND m.published
         ORDER BY a.observed_on, a.asset_id
         """,
         (rs, row) ->
@@ -90,7 +96,8 @@ public class RasterRepository {
                 rs.getString("season"),
                 rs.getInt("season_year"),
                 rs.getString("source_label"),
-                rs.getString("quality_status")),
+                rs.getString("quality_status"),
+                rs.getInt("revision")),
         mountainId,
         type);
   }

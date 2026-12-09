@@ -31,6 +31,7 @@ function useSegmentNdvi(
   mountainId: string,
   segmentId: string,
   assetId: string,
+  revision: number,
 ) {
   const [result, setResult] = useState<SegmentNdvi | 'error'>();
 
@@ -38,7 +39,7 @@ function useSegmentNdvi(
     const controller = new AbortController();
     const mountain = encodeURIComponent(mountainId);
     const segment = encodeURIComponent(segmentId);
-    const query = new URLSearchParams({ assetId });
+    const query = new URLSearchParams({ assetId, revision: String(revision) });
 
     async function load() {
       try {
@@ -57,7 +58,7 @@ function useSegmentNdvi(
 
     void load();
     return () => controller.abort();
-  }, [mountainId, segmentId, assetId]);
+  }, [mountainId, segmentId, assetId, revision]);
 
   return result;
 }
@@ -71,7 +72,12 @@ export function SegmentNdviDetails({
   segmentId: string;
   asset: RasterAsset;
 }) {
-  const stats = useSegmentNdvi(mountainId, segmentId, asset.assetId);
+  const stats = useSegmentNdvi(
+    mountainId,
+    segmentId,
+    asset.assetId,
+    asset.revision,
+  );
   return (
     <section aria-labelledby="segment-ndvi-title">
       <h3 id="segment-ndvi-title">구간 NDVI</h3>

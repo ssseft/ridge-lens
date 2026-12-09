@@ -27,6 +27,19 @@ docker compose down
 
 `docker compose down`은 컨테이너와 네트워크를 정리하고 DB 볼륨은 유지한다. 원본 GIS 자료는 Git에서 제외되는 루트 `data/`에 둔다.
 
+### 관리자 점검과 분석 운영 (16–19)
+
+```powershell
+docker compose --profile operations up --build -d --wait
+python scripts/provision-admin.py <username>
+```
+
+운영자마다 개인 계정을 생성하고 지도 왼쪽의 **관리자 메뉴**로 로그인한다. 세션은 서버에 저장되며 30분 동안 사용하지 않거나 백엔드가 재시작되면 다시 로그인한다. HTTPS를 사용하는 환경에서는 `RIDGELENS_SESSION_SECURE=true`를 설정한다. 구간을 선택하면 현장 점검을 등록·정정·검수할 수 있다. 공개 화면에는 검수된 관찰 시각, 잔설, 결빙, 조치 요약만 표시한다.
+
+**자료·분석 관리**에서 SHP ZIP과 DSM을 업로드하고 반환된 파일 ID로 `INTAKE` 미리보기를 요청한다. `draft.trails`는 `{fileId, sourceCode}` 목록, `draft.dsm`은 `{fileId, source, version, verticalDatum}` 목록이다. `draft.bounds`에는 `[서, 남, 동, 북]` 순서의 WGS84 범위를 넣는다. 미리보기에서 구간 개수, DSM 1도 격자와 실제 픽셀의 서비스·지평 범위, NDVI 외곽 포함률을 확인한 뒤 등록한다. 새 산에 NDVI를 직접 등록하려면 먼저 산을 등록한다. 등록된 영상은 `assetId`로 미리보기에 연결할 수 있다.
+
+NDVI 분석은 `kind=NDVI`와 `mountainId`, `assetId`를 사용한다. 일조는 `kind=SUNLIGHT`와 `mountainId`, 같은 한국 날짜 안의 `from`, `to`를 사용한다. 작업이 성공하면 시도 이력에서 결과를 검수하고 현재 공개 개정을 기준으로 공개하거나 이전 개정을 복원한다. `operations-data` 볼륨에는 원천 파일, 시도별 결과와 확정본이 저장된다. 공개 이력에서 참조하는 확정본과 재시도 가능한 작업 파일을 보존한다. worker 의존성과 GDAL 버전 계열은 `analysis/Dockerfile`에서 관리한다.
+
 ### 관악산 등산로 적재
 
 Flyway 적용이 끝난 뒤 저장소 루트에서 실행한다. 호스트에 Python 3.11 이상과 GDAL 3.9.2의 `ogrinfo`, `ogr2ogr`를 준비해 PATH에 추가한다. PostgreSQL 접속은 기존 Compose의 `db` 서비스에 포함된 `psql`을 사용한다. 별도 적재 컨테이너나 공개 DB 포트는 필요 없다.
@@ -55,13 +68,13 @@ Flyway V5 적용 후 백엔드에 multipart로 manifest와 TIFF를 등록한다.
 
 ```powershell
 $auditPython = 'data/verification/ndvi-venv/Scripts/python.exe'
-& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2025-07-10-ca83fe3d8f7582a8/asset.json --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif
-& $auditPython -m analysis.register_raster --manifest data/verification/01-ndvi-audit/ndvi-2026-01-08-84919b2acfce2494/asset.json --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif
+& $auditPython -m analysis.register_raster --admin <username> --manifest data/verification/01-ndvi-audit/ndvi-2025-07-10-ca83fe3d8f7582a8/asset.json --raster data/ndvi/gwanaksan/summer_NDVI_2025-07-10.tif
+& $auditPython -m analysis.register_raster --admin <username> --manifest data/verification/01-ndvi-audit/ndvi-2026-01-08-84919b2acfce2494/asset.json --raster data/ndvi/gwanaksan/winter_NDVI_2026-01-08.tif
 curl.exe -fsS "http://localhost:5173/api/mountains/gwanaksan/raster-assets?type=NDVI"
 curl.exe -i -H "Range: bytes=0-1023" http://localhost:5173/api/raster-assets/<asset-uuid>/content
 ```
 
-산별 목록은 내부 경로나 체크섬을 노출하지 않는다. 콘텐츠 요청은 자산 UUID로 저장 파일을 찾아 Range 응답을 지원한다. 기존 NDVI 지도용 정적 COG 경로는 별도로 유지된다.
+관리자 등록은 초안으로 저장한다. 분석 작업의 검수와 공개까지 마친 영상은 산별 목록에 나타나고 콘텐츠 Range 조회를 지원한다. 목록의 개정 값으로 상세 통계를 같은 버전에 고정한다. 기존 NDVI 지도용 정적 COG 경로는 별도로 유지된다.
 
 두 TIFF를 `data/ndvi/gwanaksan/`에 두고 저장소 루트에서 실행한다. Python 검수 환경은 3.13에서 확인했다. 별도 시스템 GIS 설치의 `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA`가 Python 환경으로 상속되면 wheel에 포함된 데이터와 충돌할 수 있다.
 
@@ -111,7 +124,7 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 
 ### 구간 NDVI 상세 조회 (06)
 
-Flyway V7 적용 후, 검수한 영상의 계산 명령에 `--activate`를 붙여 구간 상세에서 사용할 배치를 선택한다. 기존 통계와 계산 키가 같으면 저장된 결과를 재사용하며, 산과 영상별 활성 버전 선택은 통계 적재와 같은 트랜잭션에서 처리한다. 위 관악산 명령 두 개에 각각 이 플래그를 붙이면 여름·겨울 통계가 모두 조회된다.
+`--activate`는 관리자 공개 이력이 생기기 전에 이미 공개되었던 영상의 기존 배치에서 사용할 수 있다. 계산 키가 같으면 저장된 결과를 재사용한다. 신규 영상과 관리자 공개 이력이 있는 영상은 위 16–19번 관리자 절차로 계산·검수·공개한다.
 
 ```powershell
 curl.exe -fsS 'http://localhost:5173/api/mountains/gwanaksan/trails/1/ndvi?assetId=c7789a00-8524-351f-a93a-015a341ae470'

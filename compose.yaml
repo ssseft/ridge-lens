@@ -28,8 +28,11 @@ services:
       RIDGELENS_DB_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
       RIDGELENS_RASTER_DIR: /var/lib/ridgelens/rasters
       KMA_API_KEY: ${KMA_API_KEY:-}
+      RIDGELENS_OPERATIONS_DIR: /var/lib/ridgelens/operations
+      RIDGELENS_SESSION_SECURE: ${RIDGELENS_SESSION_SECURE:-false}
     volumes:
       - raster-data:/var/lib/ridgelens/rasters
+      - operations-data:/var/lib/ridgelens/operations
     depends_on:
       db:
         condition: service_healthy
@@ -57,6 +60,25 @@ services:
       timeout: 4s
       retries: 12
 
+  analysis-worker:
+    profiles: [operations]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: analysis/Dockerfile
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-ridgelens}
+      PGUSER: ${POSTGRES_USER:-ridgelens}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    volumes:
+      - raster-data:/var/lib/ridgelens/rasters:ro
+      - operations-data:/var/lib/ridgelens/operations
+    depends_on:
+      backend:
+        condition: service_healthy
+
 volumes:
   postgis-data:
   raster-data:
+  operations-data:
