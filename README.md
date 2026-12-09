@@ -216,3 +216,21 @@ API는 `/api/mountains/{mountainId}/trails/sunlight` 및
 `from`, `to`에 시간대 오프셋이 있는 ISO 8601 값을 전달한다.
 저장된 시작과 끝 시각이 정확히 일치하는 결과를 조회한다. 지도에서 선택한 산행 시각부터
 한 시간의 결과를 표시하며 NDVI 관측일은 독립적으로 선택할 수 있다.
+
+### Sentinel-2 계절 후보 준비
+
+등록된 산 AOI와 등산로 및 20번 STAC 검색으로 수집한 후보가 필요하다.
+`analysis/requirements-sunlight.txt`와 `psycopg[binary]>=3.2,<4`를 설치하고
+PostgreSQL 접속에 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`를 설정한다.
+관리자 계정과 실행 중인 분석 Worker도 필요하다. 예를 들어:
+
+```powershell
+python -m analysis.refresh_season --mountain-id gwanaksan --season spring --season-year 2025 --start 2025-03-01T00:00:00+09:00 --end 2025-06-01T00:00:00+09:00 --minimum-quality 0.8 --out data/refresh/gwanaksan-spring-2025 --admin 관리자계정
+```
+
+`--end`는 제외 경계이고 `--minimum-quality`는 산 AOI 전체 픽셀 대비 통과 비율이다.
+0.8은 예시 값이며 운영 품질 기준으로 검증된 값이 아니다. 유효 후보가 있으면 `ndvi.tif`,
+`quality.json`, `asset.json`을 만들고 기존 등록 API와 NDVI 통계 Worker 작업을 요청한다.
+반환된 작업 ID로 관리자 화면에서 결과를 검수한 뒤 기존 공개 기능을 사용한다. 품질 미달
+또는 생성 실패는 기존 공개 자료를 바꾸지 않는다. 관리자가 새 결과를 검수하고 공개하면
+같은 산·계절·연도의 기존 공개 영상은 숨겨지며, 각 영상의 공개 이력에서 복원할 수 있다.
