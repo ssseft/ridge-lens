@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { observationLabel, type RasterAsset } from './rasterAssets';
+﻿import { useEffect, useState } from 'react';
+import { observationLabel, type RasterAsset } from '../raster/rasterAssets';
 
 const statusLabels = {
   NOT_COMPUTED: '이 관측의 구간 통계가 아직 준비되지 않았습니다.',

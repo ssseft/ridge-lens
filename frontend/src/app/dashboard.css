@@ -1,0 +1,92 @@
+.sidebar {
+  padding: 2rem 1.5rem;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-canvas);
+}
+h1 {
+  margin: 0 0 2rem;
+  font-size: 1.75rem;
+}
+.field {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+.field label {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.select-wrap {
+  position: relative;
+}
+.select-wrap::after {
+  position: absolute;
+  inset: calc(50% - 0.25rem) 1rem auto auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid var(--color-forest-700);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+  content: '';
+}
+.field select,
+.field input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  color: inherit;
+  background: var(--color-surface);
+  font: inherit;
+}
+.field select {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+}
+.field select:disabled {
+  background: #edf1ed;
+}
+.status {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.status:empty {
+  display: none;
+}
+.trail-details {
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+.trail-details h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+.trail-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.trail-details dt {
+  color: var(--color-muted);
+}
+.trail-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 42rem) {
+  .sidebar {
+    padding: 1.25rem 1rem;
+    border-inline-end: 0;
+  }
+  h1 {
+    margin-bottom: 1rem;
+  }
+  .field:last-child {
+    margin-bottom: 0;
+  }
+}

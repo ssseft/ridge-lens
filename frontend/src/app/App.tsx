@@ -1,18 +1,21 @@
-import { useEffect, useState } from 'react';
-import { AdminConsole } from './AdminConsole';
-import { HikeComparison } from './HikeComparison';
-import { Inspections } from './Inspections';
+﻿import { useEffect, useState } from 'react';
+import { AdminConsole } from '../features/operations/AdminConsole';
+import { HikeComparison } from '../features/comparison/HikeComparison';
+import { Inspections } from '../features/inspection/Inspections';
 import {
   observationLabel,
   type RasterAsset,
   type Season,
   seasonLabels,
   useRasterAssets,
-} from './rasterAssets';
-import { SegmentNdviDetails } from './SegmentNdvi';
-import { useSunlight } from './sunlight';
-import { TrailMap } from './TrailMap';
-import { type Trail, useTrails } from './trails';
+} from '../features/raster/rasterAssets';
+import { SegmentNdviDetails } from '../features/ndvi/SegmentNdvi';
+import { useSunlight } from '../features/sunlight/sunlight';
+import { TrailMap } from '../features/map/TrailMap';
+import { type Trail, useTrails } from '../features/trail/trails';
+
+import { AdminLayout } from './layouts/AdminLayout';
+import './dashboard.css';
 
 type Mountain = {
   id: string;
@@ -161,11 +164,10 @@ export function App() {
   }[list.status];
 
   return (
-    <main className="workspace">
-      <header className="masthead">
-        <span className="wordmark">RidgeLens</span>
-        <span className="subtitle">사계절 등산로 안내</span>
-      </header>
+    <AdminLayout
+      adminOpen={adminOpen}
+      onAdminToggle={() => setAdminOpen(!adminOpen)}
+    >
       <aside className="sidebar" aria-label="산행 설정">
         <h1>산행 지도</h1>
         <div className="field">
@@ -365,13 +367,6 @@ export function App() {
             )}
           </>
         )}
-        <button
-          type="button"
-          aria-expanded={adminOpen}
-          onClick={() => setAdminOpen(!adminOpen)}
-        >
-          관리자 메뉴
-        </button>
         {adminOpen && (
           <AdminConsole mountain={mountain?.id} segment={selectedTrail?.id} />
         )}
@@ -384,6 +379,6 @@ export function App() {
         sunlight={sunlight?.data}
         onSelect={setSelectedTrailId}
       />
-    </main>
+    </AdminLayout>
   );
 }

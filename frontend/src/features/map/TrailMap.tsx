@@ -1,4 +1,4 @@
-import Map from 'ol/Map';
+﻿import Map from 'ol/Map';
 import View from 'ol/View';
 import { defaults as defaultControls } from 'ol/control/defaults';
 import GeoJSON from 'ol/format/GeoJSON';
@@ -13,9 +13,10 @@ import VectorSource from 'ol/source/Vector';
 import Stroke from 'ol/style/Stroke';
 import Style from 'ol/style/Style';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { observationLabel, type RasterAsset } from './rasterAssets';
-import type { SunlightWindow } from './sunlight';
-import type { TrailCollection } from './trails';
+import './map.css';
+import { observationLabel, type RasterAsset } from '../raster/rasterAssets';
+import type { SunlightWindow } from '../sunlight/sunlight';
+import type { TrailCollection } from '../trail/trails';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
 const geoJSON = new GeoJSON();

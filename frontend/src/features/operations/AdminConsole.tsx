@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { inspectionState, seoulTime } from './Inspections';
+﻿import { useEffect, useState, type FormEvent } from 'react';
+import { inspectionState, seoulTime } from '../inspection/Inspections';
 
 type Session = { username: string; csrf: string };
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;

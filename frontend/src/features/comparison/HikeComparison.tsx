@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useState } from 'react';
-import type { RasterAsset, Season } from './rasterAssets';
-import type { SunlightWindow } from './sunlight';
+﻿import { Fragment, useEffect, useState } from 'react';
+import type { RasterAsset, Season } from '../raster/rasterAssets';
+import type { SunlightWindow } from '../sunlight/sunlight';
 
 type Reading = {
   validAt: string;

@@ -1,0 +1,14 @@
+:root {
+  color-scheme: light;
+  --color-forest-950: #193629;
+  --color-forest-700: #315b45;
+  --color-forest-100: #e5eee8;
+  --color-ink: #202d27;
+  --color-muted: #43574c;
+  --color-canvas: #f5f7f4;
+  --color-surface: #fff;
+  --color-border: #d8e1d9;
+  --color-map: #dce8dc;
+  --radius-card: 0.625rem;
+  --shadow-card: 0 2px 8px rgb(20 40 28 / 14%);
+}

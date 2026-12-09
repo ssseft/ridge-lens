@@ -1,0 +1,65 @@
+.map-shell {
+  position: relative;
+  display: grid;
+  background: var(--color-map);
+}
+.map {
+  min-width: 0;
+}
+.map-legend,
+.sunlight-legend {
+  position: absolute;
+  z-index: 1;
+  top: 1rem;
+  right: 1rem;
+}
+.map-legend {
+  width: min(16rem, calc(100% - 2rem));
+  padding: 0.75rem 0.875rem;
+  border: 1px solid rgb(32 45 39 / 15%);
+  border-radius: var(--radius-card);
+  background: rgb(255 255 255 / 94%);
+  box-shadow: var(--shadow-card);
+  font-size: 0.8rem;
+}
+.map-legend strong,
+.map-legend-caption {
+  display: block;
+}
+.map-legend-caption {
+  margin-top: 0.2rem;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.ndvi-ramp {
+  height: 0.75rem;
+  margin-top: 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #8c2d04 0%,
+    #d95f0e 25%,
+    #f7f7f7 50%,
+    #78c679 75%,
+    #006837 100%
+  );
+}
+.ndvi-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.7rem;
+}
+.map:focus-visible {
+  outline-offset: -3px;
+}
+.sunlight-legend {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.4rem;
+  background: var(--color-surface);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
