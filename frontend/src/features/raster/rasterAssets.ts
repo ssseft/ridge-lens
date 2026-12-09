@@ -12,11 +12,15 @@ export type RasterAsset = {
 };
 
 type MountainSelection = { id: string };
-type AssetResult =
+type AssetResult = { publicationRevision: number } & (
   | { selection: MountainSelection; status: 'error' }
-  | { selection: MountainSelection; status: 'ready'; assets: RasterAsset[] };
+  | { selection: MountainSelection; status: 'ready'; assets: RasterAsset[] }
+);
 
-export function useRasterAssets(selection: MountainSelection | undefined) {
+export function useRasterAssets(
+  selection: MountainSelection | undefined,
+  publicationRevision: number,
+) {
   const [result, setResult] = useState<AssetResult>();
 
   useEffect(() => {
@@ -33,18 +37,30 @@ export function useRasterAssets(selection: MountainSelection | undefined) {
         if (!response.ok) throw new Error('Raster list request failed');
         const assets: RasterAsset[] = await response.json();
         if (!controller.signal.aborted)
-          setResult({ selection: current, status: 'ready', assets });
+          setResult({
+            selection: current,
+            publicationRevision,
+            status: 'ready',
+            assets,
+          });
       } catch {
         if (!controller.signal.aborted)
-          setResult({ selection: current, status: 'error' });
+          setResult({
+            selection: current,
+            publicationRevision,
+            status: 'error',
+          });
       }
     }
 
     void loadAssets();
     return () => controller.abort();
-  }, [selection]);
+  }, [selection, publicationRevision]);
 
-  return result?.selection === selection ? result : undefined;
+  return result?.selection === selection &&
+    result?.publicationRevision === publicationRevision
+    ? result
+    : undefined;
 }
 
 export const seasonLabels = {

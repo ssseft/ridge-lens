@@ -11,7 +11,11 @@ export type SunlightWindow = {
   >;
 };
 
-export function useSunlight(mountainId: string | undefined, hikeTime: string) {
+export function useSunlight(
+  mountainId: string | undefined,
+  hikeTime: string,
+  publicationRevision: number,
+) {
   const from = hikeTime ? new Date(hikeTime + ':00+09:00') : undefined;
   const path =
     mountainId && from && Number.isFinite(from.getTime())
@@ -25,6 +29,7 @@ export function useSunlight(mountainId: string | undefined, hikeTime: string) {
       : undefined;
   const [result, setResult] = useState<{
     path: string;
+    publicationRevision: number;
     data?: SunlightWindow;
   }>();
 
@@ -37,14 +42,20 @@ export function useSunlight(mountainId: string | undefined, hikeTime: string) {
         const response = await fetch(request, { signal: controller.signal });
         if (!response.ok) throw new Error('Sunlight request failed');
         const data: SunlightWindow = await response.json();
-        if (!controller.signal.aborted) setResult({ path: request, data });
+        if (!controller.signal.aborted)
+          setResult({ path: request, publicationRevision, data });
       } catch {
-        if (!controller.signal.aborted) setResult({ path: request });
+        if (!controller.signal.aborted)
+          setResult({ path: request, publicationRevision });
       }
     }
     void load();
     return () => controller.abort();
-  }, [path]);
+  }, [path, publicationRevision]);
 
-  return path && result?.path === path ? result : undefined;
+  return path &&
+    result?.path === path &&
+    result.publicationRevision === publicationRevision
+    ? result
+    : undefined;
 }

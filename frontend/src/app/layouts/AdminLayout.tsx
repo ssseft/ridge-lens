@@ -21,7 +21,7 @@ export function AdminLayout({
           <span className="subtitle">등산로 환경 분석 및 관리</span>
         </div>
         <nav className="admin-nav" aria-label="주 메뉴">
-          <span aria-current="page">환경 분석</span>
+          <span aria-current={adminOpen ? undefined : 'page'}>환경 분석</span>
           <button
             className="button button-header"
             type="button"

@@ -71,6 +71,7 @@ function TrailDetails({
             trail.properties.mountainId,
             trail.id,
             asset.assetId,
+            asset.revision,
           ])}
           mountainId={trail.properties.mountainId}
           segmentId={trail.id}
@@ -84,6 +85,7 @@ function TrailDetails({
 export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
   const [mountainRevision, setMountainRevision] = useState(0);
+  const [publicationRevision, setPublicationRevision] = useState(0);
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
   const [referenceId, setReferenceId] = useState<string>();
@@ -101,9 +103,9 @@ export function App() {
     'trails',
   );
   const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
-  const sunlight = useSunlight(selection?.id, hikeTime);
+  const sunlight = useSunlight(selection?.id, hikeTime, publicationRevision);
   const trails = useTrails(selection);
-  const rasterAssets = useRasterAssets(selection);
+  const rasterAssets = useRasterAssets(selection, publicationRevision);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,12 +121,11 @@ export function App() {
         setList({ status: 'ready', mountains });
         const initialMountain =
           mountains.find(({ id }) => id === 'gwanaksan') ?? mountains[0];
-        if (initialMountain)
-          setSelection((current) =>
-            current && mountains.some(({ id }) => id === current.id)
-              ? current
-              : { id: initialMountain.id },
-          );
+        setSelection((current) =>
+          current && mountains.some(({ id }) => id === current.id)
+            ? { id: current.id }
+            : initialMountain && { id: initialMountain.id },
+        );
       } catch {
         if (!controller.signal.aborted) setList({ status: 'error' });
       }
@@ -395,12 +396,14 @@ export function App() {
                 {label}
               </label>
             ))}
-            {mapLayer === 'ndvi' && !selectedAsset && (
-              <p>선택한 관측 영상이 없습니다.</p>
-            )}
-            {mapLayer === 'sunlight' && !sunlight?.data?.analysisId && (
-              <p>선택한 시간의 일조 모의 결과가 없습니다.</p>
-            )}
+            {mapLayer === 'ndvi' &&
+              rasterAssets?.status === 'ready' &&
+              !selectedAsset && <p>선택한 관측 영상이 없습니다.</p>}
+            {mapLayer === 'sunlight' &&
+              sunlight?.data &&
+              !sunlight.data.analysisId && (
+                <p>선택한 시간의 일조 모의 결과가 없습니다.</p>
+              )}
           </fieldset>
           {view === 'map' && selectedTrail && (
             <section id="segment-evidence" aria-label="선택 구간 판단 근거">
@@ -770,6 +773,9 @@ export function App() {
           start={adminStart}
           onBack={toMap}
           onMountainRegistered={() => setMountainRevision((value) => value + 1)}
+          onPublicationChanged={() =>
+            setPublicationRevision((value) => value + 1)
+          }
         />
       )}
     </AdminLayout>

@@ -174,9 +174,14 @@ export function TrailMap({
     };
   }, [rasterRequest, onSelect]);
 
+  const rasterStatus =
+    rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
+
   useEffect(() => {
-    layers.current?.ndviLayer.setVisible(layer === 'ndvi');
-  }, [layer, rasterResult]);
+    layers.current?.ndviLayer.setVisible(
+      layer === 'ndvi' && rasterStatus === 'ready',
+    );
+  }, [layer, rasterStatus, onSelect]);
 
   useEffect(() => {
     const current = layers.current;
@@ -228,9 +233,6 @@ export function TrailMap({
       return sunStyles[1 + Math.min(3, Math.floor(minutes / 15))];
     });
   }, [sunlight, layer]);
-
-  const rasterStatus =
-    rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
 
   return (
     <section className="map-shell" aria-label="산행 지도">

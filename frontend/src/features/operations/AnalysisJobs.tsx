@@ -19,11 +19,13 @@ export function AnalysisJobs({
   api,
   panel,
   onRegistered,
+  onPublicationChanged,
 }: {
   mountain: string;
   api: Api;
   panel: 'overview' | 'sources' | 'jobs' | 'publication';
   onRegistered?: () => void;
+  onPublicationChanged?: () => void;
 }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [message, setMessage] = useState('');
@@ -214,6 +216,7 @@ export function AnalysisJobs({
                             `${path}/publish?expectedRevision=${version?.revision}`,
                             post(),
                           );
+                          onPublicationChanged?.();
                           await view(job);
                         })
                       }
@@ -239,6 +242,7 @@ export function AnalysisJobs({
                                 `${path}/restore?expectedRevision=${version?.revision}&revision=${item.revision}`,
                                 post(),
                               );
+                              onPublicationChanged?.();
                               await view(job);
                             })
                           }

@@ -23,6 +23,7 @@ export function AdminPage({
   start,
   onBack,
   onMountainRegistered,
+  onPublicationChanged,
 }: {
   mountains: { id: string; name: string }[];
   mountain?: string;
@@ -30,9 +31,11 @@ export function AdminPage({
   start: 'overview' | 'inspection';
   onBack: () => void;
   onMountainRegistered: () => void;
+  onPublicationChanged: () => void;
 }) {
   const [page, setPage] = useState<keyof typeof pages>(start);
-  const [target, setTarget] = useState(mountain ?? '');
+  const [chosenMountain, setChosenMountain] = useState<string>();
+  const target = chosenMountain ?? mountain ?? '';
   const [revision, setRevision] = useState(0);
   const { session, api, message, pending, login, logout } = useAdminSession();
   const site = mountains.find(({ id }) => id === target);
@@ -121,7 +124,7 @@ export function AdminPage({
         대상 산{' '}
         <select
           value={target}
-          onChange={(event) => setTarget(event.target.value)}
+          onChange={(event) => setChosenMountain(event.target.value)}
         >
           <option value="">산 선택</option>
           {mountains.map(({ id, name }) => (
@@ -226,6 +229,7 @@ export function AdminPage({
             api={api}
             mountain={target}
             panel={page}
+            onPublicationChanged={onPublicationChanged}
           />
         </div>
       )}
