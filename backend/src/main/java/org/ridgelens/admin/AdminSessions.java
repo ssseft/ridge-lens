@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.util.UUID;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -21,12 +22,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.server.ResponseStatusException;
 
 @Component
+@RequiredArgsConstructor
 public class AdminSessions extends OncePerRequestFilter {
   private final JdbcTemplate db;
-
-  public AdminSessions(JdbcTemplate db) {
-    this.db = db;
-  }
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {

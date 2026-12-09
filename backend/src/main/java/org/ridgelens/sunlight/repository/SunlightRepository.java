@@ -3,18 +3,16 @@ package org.ridgelens.sunlight.repository;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.sunlight.dto.SunlightSegmentResponse;
 import org.ridgelens.sunlight.model.SunlightResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class SunlightRepository {
   private final JdbcTemplate jdbc;
-
-  public SunlightRepository(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public SunlightResult find(String mountainId, OffsetDateTime from, OffsetDateTime to) {
     return jdbc.query(

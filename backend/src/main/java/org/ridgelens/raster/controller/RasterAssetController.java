@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.raster.dto.RasterAssetResponse;
 import org.ridgelens.raster.dto.RasterRegistrationRequest;
@@ -29,14 +30,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
+@RequiredArgsConstructor
 public class RasterAssetController {
   private final RasterService service;
   private final JsonMapper json;
-
-  public RasterAssetController(RasterService service, JsonMapper json) {
-    this.service = service;
-    this.json = json;
-  }
 
   @PostMapping(value = "/api/raster-assets", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public RasterRegistrationResponse register(

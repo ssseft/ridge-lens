@@ -3,6 +3,7 @@ package org.ridgelens.trail.repository;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.trail.dto.TrailCollectionResponse.TrailFeature;
 import org.ridgelens.trail.dto.TrailCollectionResponse.TrailProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,14 +11,10 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
+@RequiredArgsConstructor
 public class TrailRepository {
   private final JdbcTemplate jdbc;
   private final JsonMapper json;
-
-  public TrailRepository(JdbcTemplate jdbc, JsonMapper json) {
-    this.jdbc = jdbc;
-    this.json = json;
-  }
 
   public List<TrailFeature> find(String mountainId) {
     return jdbc.query(

@@ -1,6 +1,7 @@
 package org.ridgelens.sunlight.controller;
 
 import java.time.OffsetDateTime;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.sunlight.dto.SegmentSunlightResponse;
 import org.ridgelens.sunlight.dto.SunlightWindowResponse;
 import org.ridgelens.sunlight.service.SunlightService;
@@ -10,12 +11,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@RequiredArgsConstructor
 public class SunlightController {
   private final SunlightService service;
-
-  public SunlightController(SunlightService service) {
-    this.service = service;
-  }
 
   @GetMapping("/api/mountains/{mountainId}/trails/sunlight")
   public SunlightWindowResponse window(

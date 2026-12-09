@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.global.time.ServiceTime;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,14 +15,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
+@RequiredArgsConstructor
 class AnalysisJobs {
   private final JdbcTemplate db;
   private final JsonMapper json;
-
-  AnalysisJobs(JdbcTemplate db, JsonMapper json) {
-    this.db = db;
-    this.json = json;
-  }
 
   @Transactional
   UUID request(OperationRequest request, String actor) {

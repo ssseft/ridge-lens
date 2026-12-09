@@ -1,18 +1,16 @@
 package org.ridgelens.ndvi.service;
 
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.ndvi.dto.SegmentNdviResponse;
 import org.ridgelens.ndvi.repository.NdviRepository;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class NdviService {
   private final NdviRepository repository;
-
-  public NdviService(NdviRepository repository) {
-    this.repository = repository;
-  }
 
   public SegmentNdviResponse ndvi(String mountainId, long segmentId, UUID assetId) {
     return ndvi(mountainId, segmentId, assetId, null);
