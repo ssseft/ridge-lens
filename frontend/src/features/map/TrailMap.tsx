@@ -42,6 +42,7 @@ type TrailMapProps = {
   selectedId: string | undefined;
   rasterAsset: RasterAsset | undefined;
   sunlight: SunlightWindow | undefined;
+  layer: 'trails' | 'ndvi' | 'sunlight';
   onSelect: (id: string | undefined) => void;
 };
 
@@ -51,6 +52,7 @@ export function TrailMap({
   selectedId,
   rasterAsset,
   sunlight,
+  layer,
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
@@ -104,6 +106,8 @@ export function TrailMap({
       controls: defaultControls({ attributionOptions: { collapsible: false } }),
     });
     layers.current = { map, source, ndviLayer, trailLayer };
+    const resizeObserver = new ResizeObserver(() => map.updateSize());
+    resizeObserver.observe(target.current);
 
     map.on('singleclick', (event) => {
       const id = map.forEachFeatureAtPixel(
@@ -115,6 +119,7 @@ export function TrailMap({
     });
 
     return () => {
+      resizeObserver.disconnect();
       map.dispose();
       layers.current = null;
     };
@@ -153,7 +158,6 @@ export function TrailMap({
         if (layer.getSource() !== source) return;
         if (source.getState() === 'error') fail();
         if (source.getState() === 'ready') {
-          layer.setVisible(true);
           setRasterResult({ request: rasterRequest, status: 'ready' });
         }
       }),
@@ -169,6 +173,10 @@ export function TrailMap({
       source.dispose();
     };
   }, [rasterRequest, onSelect]);
+
+  useEffect(() => {
+    layers.current?.ndviLayer.setVisible(layer === 'ndvi');
+  }, [layer, rasterResult]);
 
   useEffect(() => {
     const current = layers.current;
@@ -207,26 +215,26 @@ export function TrailMap({
   }, [collection, selectedId]);
 
   useEffect(() => {
-    const layer = layers.current?.trailLayer;
-    if (!layer) return;
-    if (!sunlight?.analysisId) {
-      layer.setStyle(trailStyle);
+    const trailLayer = layers.current?.trailLayer;
+    if (!trailLayer) return;
+    if (layer !== 'sunlight' || !sunlight?.analysisId) {
+      trailLayer.setStyle(trailStyle);
       return;
     }
-    layer.setStyle((feature) => {
+    trailLayer.setStyle((feature) => {
       const minutes =
         sunlight.segments[String(feature.getId())]?.meanSunMinutes;
       if (minutes === null || minutes === undefined) return sunStyles[0];
       return sunStyles[1 + Math.min(3, Math.floor(minutes / 15))];
     });
-  }, [sunlight]);
+  }, [sunlight, layer]);
 
   const rasterStatus =
     rasterResult?.request === rasterRequest ? rasterResult?.status : undefined;
 
   return (
     <section className="map-shell" aria-label="산행 지도">
-      {sunlight?.analysisId && (
+      {layer === 'sunlight' && sunlight?.analysisId && (
         <div className="sunlight-legend" data-analysis-id={sunlight.analysisId}>
           <strong>잠재 직사 일조</strong>
           <span>회색 · 자료 없음</span>
@@ -240,14 +248,14 @@ export function TrailMap({
         aria-label="OpenStreetMap, NDVI 및 등산로 지도"
         tabIndex={0}
       />
-      {rasterAsset && rasterStatus !== 'ready' && (
+      {layer === 'ndvi' && rasterAsset && rasterStatus !== 'ready' && (
         <div className="map-legend" role="status">
           {rasterStatus === 'error'
             ? 'NDVI 영상을 불러오지 못했습니다.'
             : 'NDVI 영상을 불러오는 중입니다.'}
         </div>
       )}
-      {rasterAsset && rasterStatus === 'ready' && (
+      {layer === 'ndvi' && rasterAsset && rasterStatus === 'ready' && (
         <aside
           className="map-legend"
           aria-label="NDVI 범례"

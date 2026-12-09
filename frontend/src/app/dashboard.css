@@ -1,16 +1,16 @@
 .sidebar {
-  padding: 2rem 1.5rem;
+  padding: 1.5rem;
   border-inline-end: 1px solid var(--color-border);
-  background: var(--color-canvas);
+  background: var(--color-surface);
 }
 h1 {
-  margin: 0 0 2rem;
-  font-size: 1.75rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
 }
 .field {
   display: grid;
   gap: 0.5rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.75rem;
 }
 .field label {
   font-size: 0.9rem;
@@ -89,4 +89,81 @@ h1 {
   .field:last-child {
     margin-bottom: 0;
   }
+}
+.dashboard-summary,
+.layer-selector {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.dashboard-summary h2,
+.layer-selector legend {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.dashboard-summary dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.dashboard-summary dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.layer-selector label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+.layer-selector p {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.analysis-panel {
+  min-width: 0;
+  padding: 2rem 1.5rem;
+  border-inline-start: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.analysis-panel h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.analysis-panel > p,
+.analysis-card p {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.analysis-card {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.analysis-card h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+.analysis-card dl {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.analysis-card dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.analysis-card .trail-details {
+  padding: 0;
+  border: 0;
+}
+.analysis-card .trail-details h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1rem;
 }

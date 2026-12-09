@@ -86,6 +86,9 @@ export function App() {
   const [hikeDate, setHikeDate] = useState('');
   const [hikeHour, setHikeHour] = useState('');
   const [adminOpen, setAdminOpen] = useState(false);
+  const [mapLayer, setMapLayer] = useState<'trails' | 'ndvi' | 'sunlight'>(
+    'trails',
+  );
   const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
   const sunlight = useSunlight(selection?.id, hikeTime);
   const trails = useTrails(selection);
@@ -169,7 +172,8 @@ export function App() {
       onAdminToggle={() => setAdminOpen(!adminOpen)}
     >
       <aside className="sidebar" aria-label="산행 설정">
-        <h1>산행 지도</h1>
+        <h1>산별 종합 환경 분석</h1>
+        <p>산과 분석 시점을 선택해 등록된 자료를 확인합니다.</p>
         <div className="field">
           <label htmlFor="mountain">산</label>
           <div className="select-wrap">
@@ -293,6 +297,62 @@ export function App() {
         <div className="status" role="status">
           {trailStatus}
         </div>
+        <section className="dashboard-summary" aria-label="산별 자료 현황">
+          <h2>{mountain?.name ?? '산별 자료 현황'}</h2>
+          <dl>
+            <dt>등록 등산로 구간</dt>
+            <dd>
+              {collection
+                ? `${collection.features.length}개`
+                : trails?.status === 'error' || list.status === 'error'
+                  ? '조회 실패'
+                  : '확인 중'}
+            </dd>
+            <dt>NDVI 관측 영상</dt>
+            <dd>
+              {rasterAssets?.status === 'ready'
+                ? `${assets.length}개`
+                : rasterAssets?.status === 'error'
+                  ? '조회 실패'
+                  : list.status === 'error'
+                    ? '조회 실패'
+                    : '확인 중'}
+            </dd>
+            <dt>선택 영상 관측일</dt>
+            <dd>
+              {selectedAsset ? observationLabel(selectedAsset) : '자료 없음'}
+            </dd>
+            <dt>잠재 일조 모의</dt>
+            <dd>{sunlight?.data?.analysisId ? '결과 있음' : '미산출'}</dd>
+          </dl>
+        </section>
+        <fieldset className="layer-selector">
+          <legend>지도 레이어</legend>
+          {(
+            [
+              ['trails', '등산로'],
+              ['ndvi', 'NDVI 식생지수'],
+              ['sunlight', '잠재 일조'],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="map-layer"
+                value={value}
+                checked={mapLayer === value}
+                onChange={() => setMapLayer(value)}
+              />
+              {label}
+            </label>
+          ))}
+          {mapLayer === 'ndvi' && !selectedAsset && (
+            <p>선택한 관측 영상이 없습니다.</p>
+          )}
+          {mapLayer === 'sunlight' && !sunlight?.data?.analysisId && (
+            <p>선택한 시간의 일조 모의 결과가 없습니다.</p>
+          )}
+        </fieldset>
         {selectedTrail && (
           <>
             <TrailDetails trail={selectedTrail} asset={selectedAsset} />
@@ -377,8 +437,68 @@ export function App() {
         selectedId={selectedTrail?.id}
         rasterAsset={selectedAsset}
         sunlight={sunlight?.data}
+        layer={mapLayer}
         onSelect={setSelectedTrailId}
       />
+      <aside className="analysis-panel" aria-label="산별 분석 결과">
+        <h2>{mountain ? `${mountain.name} 분석 결과` : '산별 분석 결과'}</h2>
+        <p>자료 기준과 산 대표 기상을 확인합니다.</p>
+        <section className="analysis-card">
+          <h3>분석 자료 기준</h3>
+          <dl>
+            <dt>산행 예정 시각</dt>
+            <dd>
+              {hikeTime ? `${hikeDate} ${hikeHour}:00 · 한국시간` : '선택 필요'}
+            </dd>
+            <dt>NDVI 관측</dt>
+            <dd>
+              {selectedAsset ? observationLabel(selectedAsset) : '자료 없음'}
+            </dd>
+            <dt>잠재 일조</dt>
+            <dd>
+              {sunlight?.data?.analysisId
+                ? `${sunlight.data.from.slice(0, 16).replace('T', ' ')} ~ ${sunlight.data.to.slice(11, 16)} · 한국시간`
+                : '미산출'}
+            </dd>
+          </dl>
+        </section>
+        <section className="analysis-card" aria-label="산 대표 기상 요약">
+          {!mountain || !hikeTime ? (
+            <>
+              <h3>산 대표 기상</h3>
+              <p>산과 산행 날짜·시간을 선택하세요.</p>
+            </>
+          ) : !trails ? (
+            <>
+              <h3>산 대표 기상</h3>
+              <p role="status">등산로 자료를 불러오는 중입니다.</p>
+            </>
+          ) : trails.status === 'error' ? (
+            <>
+              <h3>산 대표 기상</h3>
+              <p role="status">등산로 조회 실패로 기상을 조회할 수 없습니다.</p>
+            </>
+          ) : !collection?.features.length ? (
+            <>
+              <h3>산 대표 기상</h3>
+              <p>등록된 구간이 없어 기상을 조회할 수 없습니다.</p>
+            </>
+          ) : (
+            <HikeComparison
+              mountainId={mountain.id}
+              segmentId={collection.features[0].id}
+              hikeTime={hikeTime}
+            />
+          )}
+        </section>
+        <section className="analysis-card">
+          <h3>종합 분석</h3>
+          <p>종합 점수와 순위는 미산출입니다.</p>
+          <p>
+            지도에서 구간을 선택하면 상세 근거와 점검 이력을 확인할 수 있습니다.
+          </p>
+        </section>
+      </aside>
     </AdminLayout>
   );
 }

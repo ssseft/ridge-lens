@@ -12,17 +12,19 @@ export function AdminLayout({
   return (
     <div className="workspace">
       <header className="masthead">
-        <span className="wordmark">RidgeLens</span>
-        <span className="subtitle">Mountain analysis</span>
-        <nav className="admin-nav" aria-label="Main menu">
-          <span aria-current="page">Mountain overview</span>
+        <div className="brand">
+          <span className="wordmark">RidgeLens</span>
+          <span className="subtitle">등산로 환경 분석 및 관리</span>
+        </div>
+        <nav className="admin-nav" aria-label="주 메뉴">
+          <span aria-current="page">환경 분석</span>
           <button
             className="button button-header"
             type="button"
             aria-expanded={adminOpen}
             onClick={onAdminToggle}
           >
-            Admin tools
+            관리자 기능
           </button>
         </nav>
       </header>
