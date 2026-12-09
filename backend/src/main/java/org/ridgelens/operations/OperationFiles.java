@@ -13,15 +13,20 @@ import org.ridgelens.global.error.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 class OperationFiles {
   private final JdbcTemplate db;
+  private final TransactionTemplate transactions;
   private final Path root;
 
   OperationFiles(
-      JdbcTemplate db, @Value("${RIDGELENS_OPERATIONS_DIR:./data/operations}") String root) {
+      JdbcTemplate db,
+      TransactionTemplate transactions,
+      @Value("${RIDGELENS_OPERATIONS_DIR:./data/operations}") String root) {
     this.db = db;
+    this.transactions = transactions;
     this.root = Path.of(root).toAbsolutePath().normalize();
   }
 
@@ -50,15 +55,38 @@ class OperationFiles {
           throw ApiException.badRequest("Upload length changed");
       }
       String sha = HexFormat.of().formatHex(digest.digest());
-      db.update(
-          "INSERT INTO source_files(id,sha256,size_bytes,original_name,uploaded_by) VALUES(?,?,?,?,?)",
-          id,
-          sha,
-          size,
-          name,
-          actor);
-      saved = true;
-      return new Uploaded(id, sha, size, name);
+      var upload =
+          transactions.execute(
+              status -> {
+                db.query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?,0))",
+                    r -> {},
+                    "source/" + sha);
+                var previous =
+                    db.query(
+                        "SELECT id,original_name FROM source_files WHERE sha256=? AND size_bytes=? ORDER BY uploaded_at,id",
+                        (row, i) ->
+                            new Uploaded(row.getObject(1, UUID.class), sha, size, row.getString(2)),
+                        sha,
+                        size);
+                for (Uploaded match : previous) {
+                  try {
+                    if (checksum(path("sources/" + match.id())).equals(sha)) return match;
+                  } catch (IOException ignored) {
+                    // Recover the source from the new upload if its old file is unavailable.
+                  }
+                }
+                db.update(
+                    "INSERT INTO source_files(id,sha256,size_bytes,original_name,uploaded_by) VALUES(?,?,?,?,?)",
+                    id,
+                    sha,
+                    size,
+                    name,
+                    actor);
+                return new Uploaded(id, sha, size, name);
+              });
+      saved = upload.id().equals(id);
+      return upload;
     } finally {
       if (!saved) Files.deleteIfExists(target);
     }

@@ -62,6 +62,7 @@ services:
 
   analysis-worker:
     profiles: [operations]
+    restart: unless-stopped
     build:
       context: .
       dockerfile: analysis/Dockerfile

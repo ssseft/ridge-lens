@@ -124,7 +124,7 @@ Remove-Item Env:PROJ_LIB,Env:PROJ_DATA,Env:GDAL_DATA -ErrorAction SilentlyContin
 
 ### 구간 NDVI 상세 조회 (06)
 
-Flyway V7 적용 후, 검수한 영상의 계산 명령에 `--activate`를 붙여 구간 상세에서 사용할 배치를 선택한다. 기존 통계와 계산 키가 같으면 저장된 결과를 재사용하며, 산과 영상별 활성 버전 선택은 통계 적재와 같은 트랜잭션에서 처리한다. 위 관악산 명령 두 개에 각각 이 플래그를 붙이면 여름·겨울 통계가 모두 조회된다.
+`--activate`는 관리자 공개 이력이 생기기 전에 이미 공개되었던 영상의 기존 배치에서 사용할 수 있다. 계산 키가 같으면 저장된 결과를 재사용한다. 신규 영상과 관리자 공개 이력이 있는 영상은 위 16–19번 관리자 절차로 계산·검수·공개한다.
 
 ```powershell
 curl.exe -fsS 'http://localhost:5173/api/mountains/gwanaksan/trails/1/ndvi?assetId=c7789a00-8524-351f-a93a-015a341ae470'

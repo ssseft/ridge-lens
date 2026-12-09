@@ -116,6 +116,7 @@ public class RasterService {
     }
     return transactions.execute(
         status -> {
+          repository.lockRegistration(id);
           var previous = repository.previousChecksums(dataset, version, tile);
           if (!previous.isEmpty() && !previous.get(0).equals(sha))
             throw ApiException.conflict("Asset version checksum conflict");

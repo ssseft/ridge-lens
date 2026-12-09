@@ -96,7 +96,9 @@ def source(db, file_id):
 
 
 def module(name, *args):
-    subprocess.run([sys.executable, "-m", f"analysis.{name}", *map(str, args)], check=True)
+    result = subprocess.run([sys.executable, "-m", f"analysis.{name}", *map(str, args)])
+    if result.returncode:
+        raise ValueError(f"Analysis step {name} failed (exit {result.returncode}); see worker logs")
 
 
 def terrain_input(dir, mountain, trails, tiles):

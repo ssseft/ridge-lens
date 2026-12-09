@@ -25,6 +25,10 @@ public class RasterRepository {
         tile);
   }
 
+  public void lockRegistration(UUID assetId) {
+    jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", r -> {}, "raster/" + assetId);
+  }
+
   public void insert(RasterMetadata m) {
     jdbc.update(
         """
