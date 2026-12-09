@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
-import { AdminConsole } from '../features/operations/AdminConsole';
+import { AdminPage } from '../pages/admin/AdminPage';
 import { HikeComparison } from '../features/comparison/HikeComparison';
 import { Inspections } from '../features/inspection/Inspections';
 import {
@@ -83,6 +83,7 @@ function TrailDetails({
 
 export function App() {
   const [list, setList] = useState<MountainList>({ status: 'loading' });
+  const [mountainRevision, setMountainRevision] = useState(0);
   const [selection, setSelection] = useState<{ id: string }>();
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
   const [referenceId, setReferenceId] = useState<string>();
@@ -90,10 +91,12 @@ export function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [hikeDate, setHikeDate] = useState('');
   const [hikeHour, setHikeHour] = useState('');
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [view, setView] = useState<'map' | 'detail' | 'segments' | 'routes'>(
-    'map',
+  const [adminStart, setAdminStart] = useState<'overview' | 'inspection'>(
+    'overview',
   );
+  const [view, setView] = useState<
+    'map' | 'detail' | 'segments' | 'routes' | 'admin'
+  >('map');
   const [mapLayer, setMapLayer] = useState<'trails' | 'ndvi' | 'sunlight'>(
     'trails',
   );
@@ -116,7 +119,12 @@ export function App() {
         setList({ status: 'ready', mountains });
         const initialMountain =
           mountains.find(({ id }) => id === 'gwanaksan') ?? mountains[0];
-        if (initialMountain) setSelection({ id: initialMountain.id });
+        if (initialMountain)
+          setSelection((current) =>
+            current && mountains.some(({ id }) => id === current.id)
+              ? current
+              : { id: initialMountain.id },
+          );
       } catch {
         if (!controller.signal.aborted) setList({ status: 'error' });
       }
@@ -124,7 +132,7 @@ export function App() {
 
     void loadMountains();
     return () => controller.abort();
-  }, []);
+  }, [mountainRevision]);
 
   const mountains = list.status === 'ready' ? list.mountains : [];
   const mountain = mountains.find(({ id }) => id === selection?.id);
@@ -198,21 +206,16 @@ export function App() {
     ? `${hikeDate} ${hikeHour}:00 · 한국시간`
     : '산행 날짜와 시간 선택 필요';
   const openInspection = () => {
-    toMap();
-    setAdminOpen(true);
-    requestAnimationFrame(() =>
-      document
-        .getElementById('admin-inspection')
-        ?.scrollIntoView({ block: 'nearest' }),
-    );
+    setAdminStart('inspection');
+    setView('admin');
   };
 
   return (
     <AdminLayout
-      adminOpen={adminOpen}
+      adminOpen={view === 'admin'}
       onAdminToggle={() => {
-        toMap();
-        setAdminOpen(view === 'map' ? !adminOpen : true);
+        setAdminStart('overview');
+        setView(view === 'admin' ? 'map' : 'admin');
       }}
       analysisOpen={view !== 'map'}
     >
@@ -478,14 +481,6 @@ export function App() {
                 />
               )}
             </section>
-          )}
-          {adminOpen && (
-            <div id="admin-inspection">
-              <AdminConsole
-                mountain={mountain?.id}
-                segment={selectedTrail?.id}
-              />
-            </div>
           )}
         </aside>
         <TrailMap
@@ -766,6 +761,16 @@ export function App() {
             분석 지표는 현장 안전이나 체감온도를 보장하지 않습니다.
           </p>
         </AnalysisPage>
+      )}
+      {view === 'admin' && (
+        <AdminPage
+          mountains={mountains}
+          mountain={mountain?.id}
+          segment={selectedTrail?.id}
+          start={adminStart}
+          onBack={toMap}
+          onMountainRegistered={() => setMountainRevision((value) => value + 1)}
+        />
       )}
     </AdminLayout>
   );
