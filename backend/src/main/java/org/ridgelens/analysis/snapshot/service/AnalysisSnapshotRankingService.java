@@ -97,8 +97,8 @@ public class AnalysisSnapshotRankingService {
                   (String) summary.get("status"),
                   (String) summary.get("reason"),
                   top,
-                  (Integer) summary.get("eligibleCount"),
-                  (Integer) summary.get("totalCount"),
+                  ((Number) summary.get("eligibleCount")).intValue(),
+                  ((Number) summary.get("totalCount")).intValue(),
                   (String) summary.get("rankingBasis"),
                   POLICY_VERSION,
                   "SEGMENT");
