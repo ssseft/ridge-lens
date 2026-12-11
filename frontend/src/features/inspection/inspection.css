@@ -1,0 +1,256 @@
+.inspection-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.inspection-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.inspection-metric,
+.inspection-record-list,
+.inspection-record-form,
+.inspection-record-detail {
+  min-width: 0;
+  padding: 1.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.inspection-metric {
+  display: grid;
+  gap: 0.15rem;
+  min-height: 6.5rem;
+}
+
+.inspection-metric > span,
+.inspection-metric > small,
+.inspection-list-note,
+.inspection-record-form header p,
+.inspection-record-form footer > span {
+  color: var(--color-muted);
+}
+
+.inspection-metric > strong {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.inspection-columns {
+  display: grid;
+  grid-template-columns: minmax(18rem, 0.95fr) minmax(35rem, 1.7fr) minmax(
+      18rem,
+      0.95fr
+    );
+  align-items: stretch;
+  gap: 1.5rem;
+}
+
+.inspection-record-list,
+.inspection-record-form,
+.inspection-record-detail {
+  display: flex;
+  flex-direction: column;
+}
+
+.inspection-record-list > header,
+.inspection-record-form > header,
+.inspection-record-form > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.inspection-record-list > header > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: end;
+}
+
+.inspection-record-list > ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspection-record-list > ul > li {
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.inspection-record-card {
+  display: grid;
+  width: 100%;
+  padding: 0.25rem;
+  border: 0;
+  color: var(--color-ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inspection-record-card > span {
+  color: var(--color-forest-700);
+}
+
+.inspection-record-card > small {
+  color: var(--color-muted);
+}
+
+.inspection-record-card[aria-pressed='true'] {
+  outline: 2px solid var(--color-forest-700);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+.inspection-review-button {
+  margin: 0.5rem 0 0;
+}
+
+.inspection-list-note {
+  margin-top: auto;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-caption);
+}
+
+.inspection-record-form > header {
+  margin-bottom: 1rem;
+}
+
+.inspection-record-form header p {
+  margin: 0 0 0.25rem;
+}
+
+.inspection-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem 1rem;
+}
+
+.inspection-record-form label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.inspection-record-form input,
+.inspection-record-form select,
+.inspection-record-form textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.inspection-record-form textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.inspection-form-wide {
+  grid-column: 1 / -1;
+}
+
+.inspection-record-form > footer {
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+
+.inspection-record-detail > dl {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.75rem;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inspection-record-detail dt {
+  color: var(--color-muted);
+}
+
+.inspection-record-detail h4 {
+  margin: 1.25rem 0 0.5rem;
+}
+
+.inspection-revisions {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspection-revisions li {
+  display: grid;
+  gap: 0.2rem;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inspection-revisions span,
+.inspection-revisions small {
+  color: var(--color-muted);
+}
+
+.inspection-record-detail dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.inspection-revision-note {
+  margin-top: auto;
+  padding: 0.85rem;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: var(--color-canvas);
+}
+
+@media (max-width: 1500px) {
+  .inspection-columns {
+    grid-template-columns: minmax(16rem, 0.8fr) minmax(28rem, 1.5fr);
+  }
+
+  .inspection-record-detail {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .inspection-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inspection-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inspection-record-detail {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .inspection-metric,
+  .inspection-record-list,
+  .inspection-record-form,
+  .inspection-record-detail {
+    padding: 1rem;
+  }
+
+  .inspection-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inspection-form-wide {
+    grid-column: auto;
+  }
+}
