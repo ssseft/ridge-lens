@@ -6,6 +6,7 @@ export function AnalysisPage({
   subtitle,
   actions,
   onBack,
+  className,
   children,
 }: {
   title: string;
@@ -13,6 +14,7 @@ export function AnalysisPage({
   subtitle: string;
   actions?: ReactNode;
   onBack: () => void;
+  className?: string;
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -23,7 +25,10 @@ export function AnalysisPage({
   }, [title]);
 
   return (
-    <main className="analysis-page" aria-labelledby="analysis-page-title">
+    <main
+      className={className ? `analysis-page ${className}` : 'analysis-page'}
+      aria-labelledby="analysis-page-title"
+    >
       <header className="analysis-page-heading">
         <div>
           <p className="analysis-caption">환경 분석 / {breadcrumb}</p>

@@ -27,40 +27,45 @@ const percentFormat = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
 });
 
-function useSegmentNdvi(
+export function useSegmentNdvi(
   mountainId: string,
   segmentId: string,
-  assetId: string,
-  revision: number,
+  assetId?: string,
+  revision?: number,
 ) {
-  const [result, setResult] = useState<SegmentNdvi | 'error'>();
+  const [result, setResult] = useState<{
+    path: string;
+    stats: SegmentNdvi | 'error';
+  }>();
+  const path =
+    assetId && revision !== undefined
+      ? `/api/mountains/${encodeURIComponent(mountainId)}/trails/${encodeURIComponent(segmentId)}/ndvi?` +
+        new URLSearchParams({ assetId, revision: String(revision) })
+      : undefined;
 
   useEffect(() => {
+    if (!path) return;
+    const request = path;
     const controller = new AbortController();
-    const mountain = encodeURIComponent(mountainId);
-    const segment = encodeURIComponent(segmentId);
-    const query = new URLSearchParams({ assetId, revision: String(revision) });
 
     async function load() {
       try {
-        const response = await fetch(
-          `/api/mountains/${mountain}/trails/${segment}/ndvi?${query}`,
-          { signal: controller.signal },
-        );
+        const response = await fetch(request, { signal: controller.signal });
         if (!response.ok) throw new Error('Segment NDVI request failed');
         const stats: SegmentNdvi = await response.json();
         if (stats.assetId !== assetId) throw new Error('Unexpected asset ID');
-        if (!controller.signal.aborted) setResult(stats);
+        if (!controller.signal.aborted) setResult({ path: request, stats });
       } catch {
-        if (!controller.signal.aborted) setResult('error');
+        if (!controller.signal.aborted)
+          setResult({ path: request, stats: 'error' });
       }
     }
 
     void load();
     return () => controller.abort();
-  }, [mountainId, segmentId, assetId, revision]);
+  }, [path, assetId]);
 
-  return result;
+  return result?.path === path ? result?.stats : undefined;
 }
 
 export function SegmentNdviDetails({
@@ -78,6 +83,16 @@ export function SegmentNdviDetails({
     asset.assetId,
     asset.revision,
   );
+  return <SegmentNdviEvidence asset={asset} stats={stats} />;
+}
+
+export function SegmentNdviEvidence({
+  asset,
+  stats,
+}: {
+  asset: RasterAsset;
+  stats: ReturnType<typeof useSegmentNdvi>;
+}) {
   return (
     <section aria-labelledby="segment-ndvi-title">
       <h3 id="segment-ndvi-title">구간 NDVI</h3>

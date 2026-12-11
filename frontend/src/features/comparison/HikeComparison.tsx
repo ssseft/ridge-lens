@@ -89,16 +89,7 @@ export function formatExposureEvidence(a: Context, b: Context) {
   return { sunlight, vegetation };
 }
 
-export function HikeComparison({
-  mountainId,
-  segmentId,
-  referenceId,
-  hikeTime,
-  assetId,
-  revision,
-  season,
-  sunlight,
-}: {
+type HikeContextQuery = {
   mountainId: string;
   segmentId: string;
   referenceId?: string;
@@ -106,8 +97,17 @@ export function HikeComparison({
   assetId?: string;
   revision?: number;
   season?: Season;
-  sunlight?: SunlightWindow;
-}) {
+};
+
+export function useHikeContexts({
+  mountainId,
+  segmentId,
+  referenceId,
+  hikeTime,
+  assetId,
+  revision,
+  season,
+}: HikeContextQuery) {
   const [result, setResult] = useState<{
     key: string;
     contexts: Context[] | null;
@@ -122,6 +122,7 @@ export function HikeComparison({
     season,
   ]);
   useEffect(() => {
+    if (!hikeTime) return;
     const from = new Date(`${hikeTime}:00+09:00`);
     const to = new Date(from.getTime() + 3600000);
     const query = new URLSearchParams({
@@ -161,12 +162,16 @@ export function HikeComparison({
     season,
   ]);
 
-  if (result?.key !== key)
-    return <p role="status">산행 시각 자료를 불러오는 중입니다.</p>;
-  if (!result.contexts)
-    return <p role="status">산행 시각 자료를 불러오지 못했습니다.</p>;
-  const [a, b] = result.contexts;
-  const weather = a.weather;
+  return result?.key === key ? result.contexts : undefined;
+}
+
+export function compareHikeContexts(
+  contexts: Context[],
+  segmentId: string,
+  referenceId: string | undefined,
+  sunlight: SunlightWindow | undefined,
+) {
+  const [a, b] = contexts;
   const segmentContext = (context: Context, id: string) => ({
     ...context,
     sunlight: {
@@ -174,13 +179,29 @@ export function HikeComparison({
       segment: sunlight?.segments[id] ?? null,
     },
   });
-  const evidence =
-    b &&
-    referenceId &&
-    formatExposureEvidence(
-      segmentContext(a, referenceId),
-      segmentContext(b, segmentId),
-    );
+  return b && referenceId
+    ? formatExposureEvidence(
+        segmentContext(a, referenceId),
+        segmentContext(b, segmentId),
+      )
+    : undefined;
+}
+
+export function HikeComparison({
+  sunlight,
+  ...query
+}: HikeContextQuery & { sunlight?: SunlightWindow }) {
+  const contexts = useHikeContexts(query);
+  if (contexts === undefined)
+    return <p role="status">산행 시각 자료를 불러오는 중입니다.</p>;
+  if (contexts === null)
+    return <p role="status">산행 시각 자료를 불러오지 못했습니다.</p>;
+  const evidence = compareHikeContexts(
+    contexts,
+    query.segmentId,
+    query.referenceId,
+    sunlight,
+  );
   return (
     <section className="trail-details" aria-label="산행 시각 근거">
       {evidence && (
@@ -190,6 +211,14 @@ export function HikeComparison({
           <p>{evidence.vegetation}</p>
         </>
       )}
+      <HikeWeather weather={contexts[0].weather} />
+    </section>
+  );
+}
+
+export function HikeWeather({ weather }: { weather: Context['weather'] }) {
+  return (
+    <>
       <h2>산 대표 기상</h2>
       <p>
         기상청{' '}
@@ -233,6 +262,6 @@ export function HikeComparison({
           );
         })}
       </dl>
-    </section>
+    </>
   );
 }
