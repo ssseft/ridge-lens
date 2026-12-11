@@ -233,7 +233,7 @@ export function App() {
       <div className="analysis-map-view" hidden={view !== 'map'}>
         <aside className="sidebar" aria-label="산행 설정">
           <h1>산별 종합 환경 분석</h1>
-          <p>산과 분석 시점을 선택해 등록된 자료를 확인합니다.</p>
+          <p>산을 선택하면 등록된 환경 자료를 확인할 수 있습니다.</p>
           <div className="field">
             <label htmlFor="mountain">대상 산</label>
             <div className="select-wrap">
@@ -262,47 +262,54 @@ export function App() {
               {status}
             </div>
           </div>
-          <div className="dashboard-period">
-            <div className="field">
-              <label htmlFor="hike-date">기준 날짜 (한국시간)</label>
-              <input
-                id="hike-date"
-                type="date"
-                value={hikeDate}
-                onChange={(event) => setHikeDate(event.target.value)}
-                disabled={!mountain}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="hike-time">시작 시각</label>
-              <div className="select-wrap">
-                <select
-                  id="hike-time"
-                  value={hikeHour}
-                  onChange={(event) => setHikeHour(event.target.value)}
+          <details className="dashboard-advanced-conditions">
+            <summary>고급 분석 조건 · 산행 날짜와 시작 시각</summary>
+            <p>
+              잠재 일조와 기상 자료의 조회 시점을 지정합니다. 한국시간
+              기준입니다.
+            </p>
+            <div className="dashboard-period">
+              <div className="field">
+                <label htmlFor="hike-date">산행 날짜 (한국시간)</label>
+                <input
+                  id="hike-date"
+                  type="date"
+                  value={hikeDate}
+                  onChange={(event) => setHikeDate(event.target.value)}
                   disabled={!mountain}
-                >
-                  <option value="">정시 선택</option>
-                  {hikeHours.map((hour) => (
-                    <option key={hour} value={hour}>
-                      {hour}:00
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
-              <div className="status" role="status">
-                {mountain &&
-                  hikeTime &&
-                  (sunlight === undefined
-                    ? '잠재 일조 결과를 불러오는 중입니다.'
-                    : !sunlight.data
-                      ? '잠재 일조 결과를 불러오지 못했습니다.'
-                      : !sunlight.data.analysisId
-                        ? '이 시간대의 모의 결과가 없습니다.'
-                        : '')}
+              <div className="field">
+                <label htmlFor="hike-time">시작 시각</label>
+                <div className="select-wrap">
+                  <select
+                    id="hike-time"
+                    value={hikeHour}
+                    onChange={(event) => setHikeHour(event.target.value)}
+                    disabled={!mountain}
+                  >
+                    <option value="">정시 선택</option>
+                    {hikeHours.map((hour) => (
+                      <option key={hour} value={hour}>
+                        {hour}:00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="status" role="status">
+                  {mountain &&
+                    hikeTime &&
+                    (sunlight === undefined
+                      ? '잠재 일조 결과를 불러오는 중입니다.'
+                      : !sunlight.data
+                        ? '잠재 일조 결과를 불러오지 못했습니다.'
+                        : !sunlight.data.analysisId
+                          ? '이 시간대의 모의 결과가 없습니다.'
+                          : '')}
+                </div>
               </div>
             </div>
-          </div>
+          </details>
           <a
             className="button analysis-primary dashboard-show-results"
             href="#dashboard-results-heading"
@@ -315,7 +322,11 @@ export function App() {
           <section className="dashboard-mountain" aria-label="산별 자료 현황">
             <header>
               <h2>{mountain?.name ?? '산별 자료 현황'}</h2>
-              <span className="badge">{hikeDate || '기준일 미선택'}</span>
+              <span className="badge">
+                {selectedSeason
+                  ? `NDVI · ${seasonLabels[selectedSeason]}`
+                  : '계절 자료 없음'}
+              </span>
             </header>
             <p>전체 등산로 분석 요약</p>
             <div className="dashboard-summary">
@@ -345,7 +356,17 @@ export function App() {
                     : '자료 없음'}
                 </dd>
                 <dt>잠재 일조 모의</dt>
-                <dd>{sunlight?.data?.analysisId ? '결과 있음' : '미산출'}</dd>
+                <dd>
+                  {!hikeTime
+                    ? '시점 미선택'
+                    : sunlight === undefined
+                      ? '조회 중'
+                      : !sunlight.data
+                        ? '조회 실패'
+                        : sunlight.data.analysisId
+                          ? '결과 있음'
+                          : '미산출'}
+                </dd>
                 <dt>분석 시간대</dt>
                 <dd>
                   {sunlight?.data?.analysisId
@@ -539,12 +560,21 @@ export function App() {
                 {selectedTrail ? `구간 ${selectedTrail.id}` : '선택 필요'}
               </strong>
               <p>
-                {segmentSun?.meanSunMinutes == null
-                  ? '잠재 일조 자료 없음'
-                  : `잠재 일조 ${segmentSun.meanSunMinutes.toFixed(1)}분`}
+                {!hikeTime
+                  ? '잠재 일조 시점 미선택'
+                  : sunlight === undefined
+                    ? '잠재 일조 조회 중'
+                    : !sunlight.data
+                      ? '잠재 일조 조회 실패'
+                      : !sunlight.data.analysisId
+                        ? '잠재 일조 미산출'
+                        : segmentSun?.meanSunMinutes == null
+                          ? '해당 구간 자료 없음'
+                          : `잠재 일조 ${segmentSun.meanSunMinutes.toFixed(1)}분`}
               </p>
             </section>
             {[
+              '강설 후 우선점검 후보',
               '열 노출 저감 예상 경로',
               '일조가 풍부한 경로',
               '식생이 풍부한 경로',
@@ -552,7 +582,11 @@ export function App() {
               <section className="dashboard-outcome" key={title}>
                 <span>{title}</span>
                 <strong>미산출</strong>
-                <p>연결 경로와 경로별 분석 결과가 필요합니다.</p>
+                <p>
+                  {title === '강설 후 우선점검 후보'
+                    ? '강설·노면 분석 자료가 아직 연결되지 않았습니다.'
+                    : '연결 경로와 경로별 분석 결과가 필요합니다.'}
+                </p>
               </section>
             ))}
           </div>
@@ -580,9 +614,17 @@ export function App() {
                 <dl>
                   <dt>잠재 일조</dt>
                   <dd>
-                    {segmentSun?.meanSunMinutes == null
-                      ? '자료 부족'
-                      : `${segmentSun.meanSunMinutes.toFixed(1)}분`}
+                    {!hikeTime
+                      ? '시점 미선택'
+                      : sunlight === undefined
+                        ? '조회 중'
+                        : !sunlight.data
+                          ? '조회 실패'
+                          : !sunlight.data.analysisId
+                            ? '미산출'
+                            : segmentSun?.meanSunMinutes == null
+                              ? '구간 자료 없음'
+                              : `${segmentSun.meanSunMinutes.toFixed(1)}분`}
                   </dd>
                   <dt>NDVI 관측일</dt>
                   <dd>{selectedAsset?.observedOn ?? '자료 없음'}</dd>

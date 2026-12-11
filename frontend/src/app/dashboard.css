@@ -233,6 +233,26 @@
   align-items: start;
 }
 
+.dashboard-advanced-conditions {
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+
+.dashboard-advanced-conditions summary {
+  color: var(--color-forest-700);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dashboard-advanced-conditions > p {
+  margin-block: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
 .dashboard-show-results,
 .dashboard-data summary.button {
   display: grid;
