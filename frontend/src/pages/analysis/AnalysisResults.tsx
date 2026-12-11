@@ -16,6 +16,7 @@ export function AnalysisResults({
   sunlight,
   sunlightStatus,
   segmentOnly = false,
+  cardList = false,
 }: {
   trails:
     | { status: 'error' }
@@ -26,11 +27,11 @@ export function AnalysisResults({
   sunlight: SunlightWindow | undefined;
   sunlightStatus: string;
   segmentOnly?: boolean;
+  cardList?: boolean;
 }) {
   const [mode, setMode] = useState<'segment' | 'route'>('segment');
   const [sort, setSort] = useState<keyof typeof sorts>('length');
   const viewport = useRef<HTMLDivElement>(null);
-  const selected = useRef<HTMLTableRowElement>(null);
   const activeSort = sunlight?.analysisId ? sort : 'length';
   const rows =
     trails?.status === 'ready'
@@ -53,7 +54,7 @@ export function AnalysisResults({
 
   useEffect(() => {
     const box = viewport.current;
-    const row = selected.current;
+    const row = box?.querySelector('[data-selected="true"]');
     if (!box || !row) return;
     const bounds = box.getBoundingClientRect();
     const selectedBounds = row.getBoundingClientRect();
@@ -62,14 +63,20 @@ export function AnalysisResults({
       box.scrollTop += selectedBounds.top - bounds.top - headingHeight;
     else if (selectedBounds.bottom > bounds.bottom)
       box.scrollTop += selectedBounds.bottom - bounds.bottom;
-  }, [activeSort, mode, selectedId, sunlight, trails]);
+  }, [activeSort, cardList, mode, selectedId, sunlight, trails]);
 
   return (
     <section
-      className="analysis-card analysis-results"
+      className={
+        cardList
+          ? 'analysis-results dashboard-results'
+          : 'analysis-card analysis-results'
+      }
       aria-labelledby="analysis-list-title"
     >
-      <h3 id="analysis-list-title">분석 결과 목록</h3>
+      <h3 id="analysis-list-title">
+        {cardList ? '등산로 구간 · 상세 결과' : '분석 결과 목록'}
+      </h3>
       {!segmentOnly && (
         <div className="analysis-switch" role="group" aria-label="분석 대상">
           <button
@@ -95,8 +102,9 @@ export function AnalysisResults({
       ) : (
         <>
           <label className="analysis-sort">
-            정렬 기준
+            {!cardList && '정렬 기준'}
             <select
+              aria-label={cardList ? '정렬 기준' : undefined}
               value={activeSort}
               onChange={(event) =>
                 setSort(event.target.value as keyof typeof sorts)
@@ -126,50 +134,75 @@ export function AnalysisResults({
             <p role="status">등록된 등산로가 없습니다.</p>
           ) : (
             <div
-              className="analysis-table-scroll"
+              className={
+                cardList ? 'dashboard-result-list' : 'analysis-table-scroll'
+              }
               ref={viewport}
               tabIndex={0}
               role="region"
-              aria-label="구간 분석 표"
+              aria-label={cardList ? '구간 분석 목록' : '구간 분석 표'}
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">구간</th>
-                    <th scope="col">길이 (m)</th>
-                    <th scope="col">일조 (분)</th>
-                    <th scope="col">유효 셀 (%)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      ref={row.id === selectedId ? selected : undefined}
-                      data-selected={row.id === selectedId}
-                    >
-                      <th scope="row">
-                        <button
-                          type="button"
-                          aria-pressed={row.id === selectedId}
-                          onClick={() => onSelect(row.id)}
-                        >
-                          {row.name
-                            ? `${row.name} · ${row.id}`
-                            : `구간 ${row.id}`}
-                        </button>
-                      </th>
-                      <td>{row.length.toFixed(1)}</td>
-                      <td>{row.sun?.toFixed(1) ?? '—'}</td>
-                      <td>
-                        {row.coverage == null
-                          ? '—'
-                          : (row.coverage * 100).toFixed(1)}
-                      </td>
+              {cardList ? (
+                rows.map((row) => (
+                  <button
+                    type="button"
+                    key={row.id}
+                    data-selected={row.id === selectedId}
+                    aria-pressed={row.id === selectedId}
+                    onClick={() => onSelect(row.id)}
+                  >
+                    <strong>
+                      {row.name ? `${row.name} · ${row.id}` : `구간 ${row.id}`}
+                    </strong>
+                    <span>{row.length.toFixed(1)} m</span>
+                    <small>
+                      잠재 일조{' '}
+                      {row.sun == null ? '—' : `${row.sun.toFixed(1)}분`}
+                    </small>
+                    <small>
+                      유효 셀{' '}
+                      {row.coverage == null
+                        ? '—'
+                        : `${(row.coverage * 100).toFixed(1)}%`}
+                    </small>
+                  </button>
+                ))
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">구간</th>
+                      <th scope="col">길이 (m)</th>
+                      <th scope="col">일조 (분)</th>
+                      <th scope="col">유효 셀 (%)</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.id} data-selected={row.id === selectedId}>
+                        <th scope="row">
+                          <button
+                            type="button"
+                            aria-pressed={row.id === selectedId}
+                            onClick={() => onSelect(row.id)}
+                          >
+                            {row.name
+                              ? `${row.name} · ${row.id}`
+                              : `구간 ${row.id}`}
+                          </button>
+                        </th>
+                        <td>{row.length.toFixed(1)}</td>
+                        <td>{row.sun?.toFixed(1) ?? '—'}</td>
+                        <td>
+                          {row.coverage == null
+                            ? '—'
+                            : (row.coverage * 100).toFixed(1)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
           <p>

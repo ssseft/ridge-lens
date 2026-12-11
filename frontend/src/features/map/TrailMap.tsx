@@ -1,7 +1,9 @@
 ﻿import Map from 'ol/Map';
 import View from 'ol/View';
+import Overlay from 'ol/Overlay';
 import { defaults as defaultControls } from 'ol/control/defaults';
 import GeoJSON from 'ol/format/GeoJSON';
+import LineString from 'ol/geom/LineString';
 import TileLayer from 'ol/layer/Tile';
 import WebGLTileLayer from 'ol/layer/WebGLTile';
 import VectorLayer from 'ol/layer/Vector';
@@ -20,15 +22,16 @@ import type { TrailCollection } from '../trail/trails';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
 const geoJSON = new GeoJSON();
+const trailFitOptions = { padding: [32, 32, 32, 32], maxZoom: 16 };
 const trailStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 5 }) }),
-  new Style({ stroke: new Stroke({ color: '#14705a', width: 3 }) }),
+  new Style({ stroke: new Stroke({ color: '#62756e', width: 3 }) }),
 ];
 const selectedStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 9 }), zIndex: 1 }),
-  new Style({ stroke: new Stroke({ color: '#bc4c09', width: 6 }), zIndex: 2 }),
+  new Style({ stroke: new Stroke({ color: '#174c3c', width: 6 }), zIndex: 2 }),
 ];
-const sunStyles = ['#605974', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
+const sunStyles = ['#62756e', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
   (color) => [
     trailStyle[0],
     new Style({ stroke: new Stroke({ color, width: 4 }) }),
@@ -37,8 +40,11 @@ const sunStyles = ['#605974', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
 const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 
 type TrailMapProps = {
-  mountain: { id: string; longitude: number; latitude: number } | undefined;
+  mountain:
+    | { id: string; name: string; longitude: number; latitude: number }
+    | undefined;
   collection: TrailCollection | undefined;
+  trailStatus: string;
   selectedId: string | undefined;
   rasterAsset: RasterAsset | undefined;
   sunlight: SunlightWindow | undefined;
@@ -49,6 +55,7 @@ type TrailMapProps = {
 export function TrailMap({
   mountain,
   collection,
+  trailStatus,
   selectedId,
   rasterAsset,
   sunlight,
@@ -56,6 +63,7 @@ export function TrailMap({
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
+  const selectedLabel = useRef<HTMLDivElement>(null);
   const rasterRequest = useMemo(
     () => rasterAsset && { asset: rasterAsset },
     [rasterAsset],
@@ -69,6 +77,7 @@ export function TrailMap({
     source: VectorSource;
     ndviLayer: WebGLTileLayer;
     trailLayer: VectorLayer<VectorSource>;
+    selectionOverlay: Overlay;
   } | null>(null);
 
   useLayoutEffect(() => {
@@ -97,7 +106,11 @@ export function TrailMap({
     });
     const map = new Map({
       target: target.current,
-      layers: [new TileLayer({ source: new OSM() }), ndviLayer, trailLayer],
+      layers: [
+        new TileLayer({ source: new OSM(), opacity: 0.64 }),
+        ndviLayer,
+        trailLayer,
+      ],
       view: new View({
         center: initialCenter,
         zoom: 13,
@@ -105,7 +118,13 @@ export function TrailMap({
       }),
       controls: defaultControls({ attributionOptions: { collapsible: false } }),
     });
-    layers.current = { map, source, ndviLayer, trailLayer };
+    const selectionOverlay = new Overlay({
+      element: selectedLabel.current ?? undefined,
+      positioning: 'center-left',
+      stopEvent: false,
+    });
+    map.addOverlay(selectionOverlay);
+    layers.current = { map, source, ndviLayer, trailLayer, selectionOverlay };
     const resizeObserver = new ResizeObserver(() => map.updateSize());
     resizeObserver.observe(target.current);
 
@@ -120,6 +139,7 @@ export function TrailMap({
 
     return () => {
       resizeObserver.disconnect();
+      map.removeOverlay(selectionOverlay);
       map.dispose();
       layers.current = null;
     };
@@ -201,7 +221,7 @@ export function TrailMap({
       );
       const extent = source.getExtent();
       if (extent) {
-        view.fit(extent, { padding: [32, 32, 32, 32], maxZoom: 16 });
+        view.fit(extent, trailFitOptions);
         return;
       }
     }
@@ -213,10 +233,18 @@ export function TrailMap({
 
   useEffect(() => {
     if (selectedId === undefined) return;
-    const feature = layers.current?.source.getFeatureById(selectedId);
+    const current = layers.current;
+    if (!current) return;
+    const feature = current.source.getFeatureById(selectedId);
     if (!feature || Array.isArray(feature)) return;
     feature.setStyle(selectedStyle);
-    return () => feature.setStyle(undefined);
+    const geometry = feature.getGeometry();
+    if (geometry instanceof LineString)
+      current.selectionOverlay.setPosition(geometry.getCoordinateAt(0.5));
+    return () => {
+      feature.setStyle(undefined);
+      current.selectionOverlay.setPosition(undefined);
+    };
   }, [collection, selectedId]);
 
   useEffect(() => {
@@ -236,6 +264,74 @@ export function TrailMap({
 
   return (
     <section className="map-shell" aria-label="산행 지도">
+      <div className="map-overview">
+        <div className="map-info">
+          <strong>
+            {mountain
+              ? `${mountain.name} · 종합 환경 분석`
+              : '산별 종합 환경 분석'}
+          </strong>
+          <span>
+            {selectedId
+              ? `선택 · 구간 ${selectedId}`
+              : '등산로 구간을 선택하세요.'}
+          </span>
+        </div>
+        <div className="map-info">
+          <strong>전체 등산로 지도</strong>
+          <span role="status">
+            {collection
+              ? `${collection.features.length}개 등록 구간`
+              : trailStatus || '산 선택 필요'}
+          </span>
+          <small>
+            표시 레이어 ·{' '}
+            {layer === 'ndvi'
+              ? 'NDVI 식생지수'
+              : layer === 'sunlight'
+                ? '잠재 일조'
+                : '등산로 네트워크'}
+          </small>
+        </div>
+      </div>
+      <button
+        className="button map-fit"
+        type="button"
+        disabled={!collection?.features.length}
+        onClick={() => {
+          const current = layers.current;
+          if (!current) return;
+          const extent = current.source.getExtent();
+          if (extent) current.map.getView().fit(extent, trailFitOptions);
+        }}
+      >
+        전체
+      </button>
+      <div className="map-overlay-host">
+        <div className="map-segment-label" ref={selectedLabel}>
+          <strong>구간 {selectedId}</strong>
+          <span>선택 구간</span>
+        </div>
+      </div>
+      {(layer === 'trails' ||
+        (layer === 'ndvi' && !rasterAsset) ||
+        (layer === 'sunlight' && !sunlight?.analysisId)) && (
+        <aside
+          className="map-legend map-network-legend"
+          aria-label="등산로 범례"
+        >
+          <strong>등산로 지도</strong>
+          <span>
+            <i aria-hidden="true" />
+            선택 구간
+          </span>
+          <span>
+            <i aria-hidden="true" />
+            등산로 네트워크
+          </span>
+          <small>색은 구간 선택 상태를 나타냅니다.</small>
+        </aside>
+      )}
       {layer === 'sunlight' && sunlight?.analysisId && (
         <div className="sunlight-legend" data-analysis-id={sunlight.analysisId}>
           <strong>잠재 직사 일조</strong>
