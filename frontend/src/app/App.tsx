@@ -14,6 +14,11 @@ import { SegmentNdviDetails } from '../features/ndvi/SegmentNdvi';
 import { useSunlight } from '../features/sunlight/sunlight';
 import { TrailMap } from '../features/map/TrailMap';
 import { type Trail, useTrails } from '../features/trail/trails';
+import { AnalysisDashboard } from '../features/analysis/AnalysisDashboard';
+import {
+  useSnapshotAnalysis,
+  type RankingCardKind,
+} from '../features/analysis/snapshotAnalysis';
 
 import { AnalysisResults } from '../pages/analysis/AnalysisResults';
 import { TrailAnalysisPage } from '../pages/analysis/TrailAnalysisPage';
@@ -97,18 +102,27 @@ export function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [hikeDate, setHikeDate] = useState('');
   const [hikeHour, setHikeHour] = useState('');
+  const [rankingCardChoice, setRankingCardChoice] = useState<RankingCardKind>();
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
   const admin = useAdminSession();
   const [view, setView] = useState<
     'map' | 'detail' | 'segments' | 'routes' | 'admin'
   >('map');
-  const [mapLayer, setMapLayer] = useState<'trails' | 'ndvi' | 'sunlight'>(
-    'trails',
-  );
+  const [mapLayer, setMapLayer] = useState<
+    'trails' | 'ndvi' | 'sunlight' | 'ranking'
+  >('trails');
   const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
   const sunlight = useSunlight(selection?.id, hikeTime, publicationRevision);
   const trails = useTrails(selection);
   const rasterAssets = useRasterAssets(selection, publicationRevision);
+  const analysis = useSnapshotAnalysis({
+    api: admin.api,
+    enabled: Boolean(admin.session),
+    mountainId: selection?.id,
+    referenceDate: hikeDate,
+    hour: hikeDate ? hikeHour : '',
+    selectedSegmentId: selectedTrailId,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -170,8 +184,53 @@ export function App() {
   const referenceTrail = collection?.features.find(
     ({ id }) => id === referenceId,
   );
+  const readyAnalysis =
+    analysis.state.status === 'ready' ? analysis.state : undefined;
+  const analysisReady = readyAnalysis !== undefined;
+  const pinnedAssetId = readyAnalysis?.snapshot.sourceRefs.ndvi?.assetId;
+  const mapAsset = readyAnalysis
+    ? pinnedAssetId
+      ? assets.find(({ assetId }) => assetId === pinnedAssetId)
+      : undefined
+    : selectedAsset;
+  const snapshotSunlight = readyAnalysis
+    ? {
+        analysisId:
+          readyAnalysis.snapshot.sourceRefs.sunlight?.slots?.[0]?.analysisId ??
+          null,
+        terrainVersion:
+          readyAnalysis.snapshot.sourceRefs.sunlight?.slots?.[0]
+            ?.terrainVersion ?? null,
+        from:
+          readyAnalysis.snapshot.sourceRefs.sunlight?.slots?.[0]?.from ?? '',
+        to: readyAnalysis.snapshot.sourceRefs.sunlight?.slots?.[0]?.to ?? '',
+        segments: Object.fromEntries(
+          readyAnalysis.segments.map((row) => [
+            row.segment_id,
+            { meanSunMinutes: row.mean_sun_minutes, coverage: row.coverage },
+          ]),
+        ),
+      }
+    : undefined;
   const segmentSun =
-    selectedTrail && sunlight?.data?.segments[selectedTrail.id];
+    selectedTrail && snapshotSunlight?.segments[selectedTrail.id];
+  const snapshotGeometryMatches =
+    readyAnalysis !== undefined &&
+    Boolean(collection) &&
+    collection?.sourceVersion ===
+      readyAnalysis?.snapshot.sourceRefs.trails?.version &&
+    collection?.features.length === readyAnalysis?.summary.totalSegments &&
+    collection?.features.every(({ id }) =>
+      readyAnalysis?.segments.some((row) => row.segment_id === id),
+    );
+  const activeCardKind =
+    rankingCardChoice ??
+    readyAnalysis?.snapshot.defaultFocus ??
+    'SNOW_INSPECTION';
+  const activeRanking = readyAnalysis?.rankings[activeCardKind];
+  const rankingBySegment = new Map(
+    activeRanking?.items.map((item) => [item.segmentId, item.rank]) ?? [],
+  );
   const trailStatus = !mountain
     ? ''
     : !trails
@@ -246,6 +305,10 @@ export function App() {
                   setReferenceId(undefined);
                   setSeason(undefined);
                   setSelectedAssetId(undefined);
+                  setHikeDate('');
+                  setHikeHour('');
+                  setMapLayer('trails');
+                  setRankingCardChoice(undefined);
                 }}
                 disabled={mountains.length === 0}
                 aria-describedby="mountain-status"
@@ -396,6 +459,7 @@ export function App() {
                 ['trails', '등산로 네트워크'],
                 ['ndvi', 'NDVI 식생지수'],
                 ['sunlight', '잠재 일조'],
+                ['ranking', '목적별 상위 후보'],
               ] as const
             ).map(([value, label]) => (
               <label key={value}>
@@ -418,7 +482,18 @@ export function App() {
             ))}
             {mapLayer === 'ndvi' &&
               rasterAssets?.status === 'ready' &&
-              !selectedAsset && <p>선택한 관측 영상이 없습니다.</p>}
+              !mapAsset && (
+                <p>
+                  {analysisReady
+                    ? '스냅샷에 고정된 NDVI 영상이 현재 공개 자료 목록에 없습니다.'
+                    : '선택한 관측 영상이 없습니다.'}
+                </p>
+              )}
+            {analysisReady && !snapshotGeometryMatches && (
+              <p role="status">
+                등산로 원천 버전이 스냅샷과 달라 순위 색상을 표시하지 않습니다.
+              </p>
+            )}
             {mapLayer === 'sunlight' &&
               sunlight?.data &&
               !sunlight.data.analysisId && (
@@ -541,9 +616,20 @@ export function App() {
           collection={collection}
           trailStatus={trailStatus}
           selectedId={selectedTrail?.id}
-          rasterAsset={selectedAsset}
-          sunlight={sunlight?.data}
+          rasterAsset={mapAsset}
+          sunlight={snapshotSunlight}
           layer={mapLayer}
+          rankingBySegment={
+            snapshotGeometryMatches ? rankingBySegment : new Map()
+          }
+          rankingCardKind={
+            analysisReady
+              ? (readyAnalysis?.snapshot.defaultFocus ?? 'SNOW_INSPECTION')
+              : undefined
+          }
+          rankingStatus={
+            snapshotGeometryMatches ? activeRanking?.status : undefined
+          }
           onSelect={selectTrail}
         />
         <aside className="analysis-panel" aria-label="산별 분석 결과">
@@ -552,46 +638,23 @@ export function App() {
               ? `${mountain.name} 종합 분석 결과`
               : '산별 종합 분석 결과'}
           </h2>
-          <p>지도나 목록에서 구간을 선택해 분석 근거를 확인하세요.</p>
-          <div className="dashboard-outcomes">
-            <section className="dashboard-outcome dashboard-outcome-selected">
-              <span>선택 구간</span>
-              <strong>
-                {selectedTrail ? `구간 ${selectedTrail.id}` : '선택 필요'}
-              </strong>
-              <p>
-                {!hikeTime
-                  ? '잠재 일조 시점 미선택'
-                  : sunlight === undefined
-                    ? '잠재 일조 조회 중'
-                    : !sunlight.data
-                      ? '잠재 일조 조회 실패'
-                      : !sunlight.data.analysisId
-                        ? '잠재 일조 미산출'
-                        : segmentSun?.meanSunMinutes == null
-                          ? '해당 구간 자료 없음'
-                          : `잠재 일조 ${segmentSun.meanSunMinutes.toFixed(1)}분`}
-              </p>
-            </section>
-            {[
-              '강설 후 우선점검 후보',
-              '열 노출 저감 예상 경로',
-              '일조가 풍부한 경로',
-              '식생이 풍부한 경로',
-            ].map((title) => (
-              <section className="dashboard-outcome" key={title}>
-                <span>{title}</span>
-                <strong>미산출</strong>
-                <p>
-                  {title === '강설 후 우선점검 후보'
-                    ? '강설·노면 분석 자료가 아직 연결되지 않았습니다.'
-                    : '연결 경로와 경로별 분석 결과가 필요합니다.'}
-                </p>
-              </section>
-            ))}
-          </div>
+          <p>지도나 목적별 순위 목록에서 구간을 선택해 근거를 확인하세요.</p>
           <div className="dashboard-results-area">
-            {view === 'map' && analysisResults}
+            {view === 'map' && (
+              <AnalysisDashboard
+                state={analysis.state}
+                selectedCard={activeCardKind}
+                onCardChange={setRankingCardChoice}
+                selectedSegmentId={selectedTrail?.id}
+                onSelect={(id) => {
+                  if (snapshotGeometryMatches) selectTrail(id);
+                }}
+                onRetry={analysis.retry}
+                onPage={(kind, offset) =>
+                  void analysis.loadRankingPage(kind, offset)
+                }
+              />
+            )}
             <button
               className="button"
               type="button"
@@ -612,23 +675,63 @@ export function App() {
             {selectedTrail ? (
               <>
                 <dl>
-                  <dt>잠재 일조</dt>
+                  <dt>스냅샷 잠재 일조</dt>
                   <dd>
-                    {!hikeTime
-                      ? '시점 미선택'
-                      : sunlight === undefined
-                        ? '조회 중'
-                        : !sunlight.data
-                          ? '조회 실패'
-                          : !sunlight.data.analysisId
-                            ? '미산출'
-                            : segmentSun?.meanSunMinutes == null
-                              ? '구간 자료 없음'
-                              : `${segmentSun.meanSunMinutes.toFixed(1)}분`}
+                    {segmentSun?.meanSunMinutes == null
+                      ? '스냅샷 자료 없음'
+                      : `${segmentSun.meanSunMinutes.toFixed(1)}분`}
                   </dd>
                   <dt>NDVI 관측일</dt>
-                  <dd>{selectedAsset?.observedOn ?? '자료 없음'}</dd>
+                  <dd>
+                    {analysisReady
+                      ? (readyAnalysis?.snapshot.sourceRefs.ndvi?.observedOn ??
+                        '자료 없음')
+                      : '분석 스냅샷 확인 중'}
+                  </dd>
+                  <dt>구간 분석 상태</dt>
+                  <dd>
+                    {analysis.detail.status === 'ready'
+                      ? (analysis.detail.segment.mean_status ?? '미산출')
+                      : analysis.detail.status === 'loading'
+                        ? '상세 조회 중'
+                        : '자료 없음'}
+                  </dd>
                 </dl>
+                {analysis.detail.status === 'ready' && (
+                  <dl className="snapshot-segment-metrics">
+                    <dt>평균 NDVI</dt>
+                    <dd>{analysis.detail.segment.mean_ndvi ?? '자료 없음'}</dd>
+                    <dt>NDVI 품질</dt>
+                    <dd>
+                      {analysis.detail.segment.quality_mask_status ?? '미확인'}
+                    </dd>
+                    <dt>수치 커버리지</dt>
+                    <dd>
+                      {analysis.detail.segment.numeric_coverage == null
+                        ? '자료 없음'
+                        : `${(analysis.detail.segment.numeric_coverage * 100).toFixed(1)}%`}
+                    </dd>
+                    <dt>잠재 일조 시간창</dt>
+                    <dd>
+                      {analysis.detail.segment.window_start &&
+                      analysis.detail.segment.window_end
+                        ? `${analysis.detail.segment.window_start}–${analysis.detail.segment.window_end}`
+                        : '고정 시간창 없음'}
+                    </dd>
+                    <dt>영상 분석 버전</dt>
+                    <dd>
+                      {String(
+                        analysis.detail.segment.ndvi_source.algorithmVersion ??
+                          '자료 없음',
+                      )}
+                    </dd>
+                    <dt>산별 평균 비교</dt>
+                    <dd>
+                      직접 비교 불가 · 참고 평균과 공식 순위 모집단 기준이
+                      다릅니다.
+                    </dd>
+                  </dl>
+                )}
                 <div className="dashboard-evidence-actions">
                   <button
                     className="button"
@@ -701,7 +804,7 @@ export function App() {
                 {segmentSun && (
                   <section
                     className="trail-details"
-                    data-analysis-id={sunlight.data?.analysisId}
+                    data-analysis-id={snapshotSunlight?.analysisId ?? undefined}
                   >
                     <h2>잠재 직사 일조</h2>
                     <p>

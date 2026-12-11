@@ -4,7 +4,8 @@ import java.time.LocalDate;
 import java.util.List;
 import tools.jackson.databind.JsonNode;
 
-public record TrailCollectionResponse(String type, List<TrailFeature> features) {
+public record TrailCollectionResponse(
+    String type, String sourceVersion, List<TrailFeature> features) {
   public record TrailFeature(
       String type, String id, JsonNode geometry, TrailProperties properties) {}
 
