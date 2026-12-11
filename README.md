@@ -34,6 +34,8 @@ docker compose --profile operations up --build -d --wait
 python scripts/provision-admin.py <username>
 ```
 
+로컬 개발에서만 간단한 테스트 계정이 필요하면 `.env`에 `SPRING_PROFILES_ACTIVE=local-admin`을 설정하고 백엔드를 재시작한다. Flyway가 `admin` / `1234` 계정을 생성하며 이미 존재하는 `admin` 계정은 변경하지 않는다. 이 계정은 공개된 약한 비밀번호를 사용하므로 운영 환경에서는 프로필을 활성화하지 말고 개별 관리자 계정을 생성한다. 프로필을 끄더라도 이미 생성된 계정은 DB에 남는다.
+
 운영자마다 개인 계정을 생성하고 지도 왼쪽의 **관리자 메뉴**로 로그인한다. 세션은 서버에 저장되며 30분 동안 사용하지 않거나 백엔드가 재시작되면 다시 로그인한다. HTTPS를 사용하는 환경에서는 `RIDGELENS_SESSION_SECURE=true`를 설정한다. 구간을 선택하면 현장 점검을 등록·정정·검수할 수 있다. 공개 화면에는 검수된 관찰 시각, 잔설, 결빙, 조치 요약만 표시한다.
 
 **자료·분석 관리**에서 SHP ZIP과 DSM을 업로드하고 반환된 파일 ID로 `INTAKE` 미리보기를 요청한다. `draft.trails`는 `{fileId, sourceCode}` 목록, `draft.dsm`은 `{fileId, source, version, verticalDatum}` 목록이다. `draft.bounds`에는 `[서, 남, 동, 북]` 순서의 WGS84 범위를 넣는다. 미리보기에서 구간 개수, DSM 1도 격자와 실제 픽셀의 서비스·지평 범위, NDVI 외곽 포함률을 확인한 뒤 등록한다. 새 산에 NDVI를 직접 등록하려면 먼저 산을 등록한다. 등록된 영상은 `assetId`로 미리보기에 연결할 수 있다.

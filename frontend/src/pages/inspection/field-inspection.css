@@ -1,0 +1,164 @@
+.field-inspection {
+  display: grid;
+  gap: 1rem;
+}
+
+.field-inspection-heading,
+.field-inspection-actions,
+.field-inspection-tabs,
+.inspection-unavailable-heading,
+.inspection-target-line {
+  display: flex;
+  align-items: center;
+}
+
+.field-inspection-heading {
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-block: 0.5rem;
+}
+
+.field-inspection-heading h1,
+.field-inspection-heading p,
+.inspection-unavailable h3,
+.inspection-record-list h3,
+.inspection-record-form h3,
+.inspection-record-detail h3,
+.inspection-empty-state h3,
+.inspection-empty-plans h3 {
+  margin: 0;
+}
+
+.field-inspection-heading > div:first-child > p:first-child,
+.inspection-eyebrow {
+  margin: 0 0 0.35rem;
+  color: var(--color-muted);
+}
+
+.field-inspection-heading h1 {
+  margin-bottom: 0.25rem;
+  font-size: var(--font-heading-1);
+}
+
+.field-inspection-heading > div:first-child > p:last-child {
+  color: var(--color-muted);
+}
+
+.field-inspection-actions {
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.75rem;
+}
+
+.field-inspection-actions > span {
+  color: var(--color-muted);
+}
+
+.field-inspection-actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-muted);
+}
+
+.field-inspection-tabs {
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.field-inspection-tabs button {
+  min-height: var(--control-height);
+  padding-inline: 1rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.field-inspection-tabs button[aria-current='page'] {
+  color: var(--color-forest-700);
+  background: var(--color-forest-100);
+}
+
+.inspection-unavailable,
+.inspection-empty-state {
+  padding: 1.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.inspection-unavailable-heading {
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.inspection-unavailable > p,
+.inspection-empty-state > p,
+.inspection-empty-plans > p,
+.inspection-note {
+  color: var(--color-muted);
+}
+
+.inspection-status {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  white-space: nowrap;
+}
+
+.inspection-plan-context {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content 1fr;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+
+.inspection-plan-context span,
+.inspection-target-line span {
+  color: var(--color-muted);
+}
+
+.inspection-empty-plans {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.inspection-target-line {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  min-height: 3.25rem;
+  padding: 0 0.25rem;
+}
+
+.inspection-note {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--color-warning-bg);
+}
+
+@media (max-width: 800px) {
+  .field-inspection-heading {
+    align-items: start;
+    flex-direction: column;
+  }
+
+  .field-inspection-actions {
+    justify-content: start;
+  }
+
+  .inspection-plan-context {
+    grid-template-columns: max-content 1fr;
+  }
+}

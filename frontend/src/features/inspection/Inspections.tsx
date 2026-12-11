@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 
 type PublishedInspection = {
   observedAt: string;
@@ -25,23 +25,39 @@ export function Inspections({
   mountain: string;
   segment: string;
 }) {
-  const [rows, setRows] = useState<PublishedInspection[] | null>();
+  const rows = usePublishedInspections(mountain, segment);
+  return <PublishedInspectionHistory rows={rows} />;
+}
+
+export function usePublishedInspections(mountain: string, segment: string) {
+  const path = `/api/mountains/${encodeURIComponent(mountain)}/trails/${encodeURIComponent(segment)}/inspections`;
+  const [result, setResult] = useState<{
+    path: string;
+    rows: PublishedInspection[] | null;
+  }>();
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(
-      `/api/mountains/${encodeURIComponent(mountain)}/trails/${encodeURIComponent(segment)}/inspections`,
-      { signal: controller.signal },
-    )
+    void fetch(path, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error();
         return (await response.json()) as PublishedInspection[];
       })
-      .then(setRows)
+      .then((rows) => {
+        if (!controller.signal.aborted) setResult({ path, rows });
+      })
       .catch(() => {
-        if (!controller.signal.aborted) setRows(null);
+        if (!controller.signal.aborted) setResult({ path, rows: null });
       });
     return () => controller.abort();
-  }, [mountain, segment]);
+  }, [path]);
+  return result?.path === path ? result.rows : undefined;
+}
+
+export function PublishedInspectionHistory({
+  rows,
+}: {
+  rows: ReturnType<typeof usePublishedInspections>;
+}) {
   return (
     <section className="trail-details" aria-label="공개 현장 점검">
       <h2>현장 점검</h2>

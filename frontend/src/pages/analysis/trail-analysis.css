@@ -1,0 +1,284 @@
+.trail-analysis .analysis-page-heading {
+  margin-bottom: var(--space-2);
+}
+
+.trail-analysis .analysis-page-heading h1 {
+  margin-bottom: var(--space-1);
+  font-size: 2rem;
+  line-height: 1.22;
+}
+
+.trail-analysis .analysis-page-heading .analysis-caption:last-child {
+  margin-bottom: 0;
+  font-size: 1rem;
+}
+
+.trail-analysis-metrics,
+.trail-analysis-conditions {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.trail-analysis-metrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-bottom: var(--space-3);
+}
+
+.trail-analysis-metric {
+  min-width: 0;
+  min-height: 7rem;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.trail-analysis-metric h3,
+.trail-analysis-metric p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 500;
+}
+
+.trail-analysis-metric strong {
+  display: block;
+  margin-block: var(--space-1);
+  font-size: 1.5rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.trail-analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.17fr) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-6);
+  margin-bottom: var(--space-3);
+}
+
+.trail-analysis .trail-analysis-panel {
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+.trail-analysis-panel h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.trail-analysis-panel h3 {
+  font-size: 1.125rem;
+}
+
+.trail-analysis-panel > h2 + p {
+  margin: 0 0 var(--space-4);
+}
+
+.trail-analysis .trail-analysis-score {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-8);
+}
+
+.trail-analysis-score dt,
+.trail-analysis-bar > span:first-child,
+.trail-analysis-environment dt,
+.trail-analysis-inspection dt {
+  color: var(--color-muted);
+}
+
+.trail-analysis .trail-analysis-score dd {
+  margin: 0;
+  font-size: clamp(1.75rem, 2.4vw, 2.75rem);
+  font-weight: 700;
+}
+
+.trail-analysis-score dd small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--font-body);
+  font-weight: 400;
+}
+
+.trail-analysis-divide {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.trail-analysis-bars {
+  display: grid;
+  gap: var(--space-6);
+  margin-block: var(--space-6);
+  max-width: 62rem;
+}
+
+.trail-analysis-bar {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 4.5rem;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.trail-analysis-bar meter,
+.trail-analysis-empty-bar {
+  display: block;
+  width: 100%;
+  height: 1rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-canvas);
+}
+
+.trail-analysis-bar meter {
+  appearance: none;
+}
+
+.trail-analysis-bar meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-canvas);
+}
+
+.trail-analysis-bar meter::-webkit-meter-optimum-value {
+  height: 100%;
+  border-radius: 1rem;
+  background: var(--color-forest-700);
+}
+
+.trail-analysis-bar meter::-moz-meter-bar {
+  border-radius: 1rem;
+  background: var(--color-forest-700);
+}
+
+.trail-analysis-candidates,
+.trail-analysis-inspection {
+  display: flex;
+  flex-direction: column;
+}
+
+.trail-analysis-candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-content: start;
+  align-items: center;
+  min-height: 6.125rem;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.trail-analysis-candidate + .trail-analysis-candidate {
+  margin-top: var(--space-3);
+}
+
+.trail-analysis-candidate small {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.trail-analysis-candidates > button,
+.trail-analysis-inspection > button {
+  align-self: stretch;
+  margin-top: auto;
+}
+
+.trail-analysis-environment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin-top: var(--space-3);
+}
+
+.trail-analysis .trail-analysis-environment dl,
+.trail-analysis .trail-analysis-inspection > dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.trail-analysis .trail-analysis-environment dd,
+.trail-analysis .trail-analysis-inspection > dl dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.trail-analysis .trail-analysis-inspection > dl {
+  row-gap: var(--space-4);
+  margin-top: var(--space-6);
+}
+
+.trail-analysis-conditions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: var(--space-4);
+}
+
+.trail-analysis-weather summary {
+  color: var(--color-forest-700);
+  cursor: pointer;
+}
+
+.trail-analysis .trail-analysis-inspection .trail-details {
+  margin: var(--space-3) 0 var(--space-6);
+}
+
+.trail-analysis-inspection .trail-details h2 {
+  font-size: var(--font-body);
+}
+
+.trail-analysis-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.trail-analysis-note strong {
+  margin-left: var(--space-3);
+  color: var(--color-ink);
+}
+
+.trail-analysis-note p {
+  margin: var(--space-2) 0 0;
+}
+
+@media (min-width: 100rem) {
+  .trail-analysis-grid > .trail-analysis-panel {
+    min-height: 31.5rem;
+  }
+  .trail-analysis-grid > .trail-analysis-panel:nth-child(-n + 2) {
+    min-height: 33.75rem;
+  }
+}
+
+@media (max-width: 65rem) {
+  .trail-analysis-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trail-analysis-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+  .trail-analysis-candidates > button,
+  .trail-analysis-inspection > button {
+    margin-top: var(--space-4);
+  }
+}
+
+@media (max-width: 37rem) {
+  .trail-analysis-environment,
+  .trail-analysis-conditions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trail-analysis-bar {
+    grid-template-columns: minmax(4.5rem, 6rem) minmax(0, 1fr) 3.5rem;
+    gap: var(--space-2);
+  }
+}
