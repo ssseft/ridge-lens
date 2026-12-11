@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useAdminSession } from '../../features/auth/useAdminSession';
-import { InspectionEditor } from '../../features/inspection/InspectionEditor';
+import type { useAdminSession } from '../../features/auth/useAdminSession';
 import { AnalysisJobs } from '../../features/operations/AnalysisJobs';
 import { SourceFiles } from '../../features/operations/SourceFiles';
+import { FieldInspectionPage } from '../inspection/FieldInspectionPage';
 import { NdviRegistration } from '../../features/raster/NdviRegistration';
+import { AdminDashboard } from './AdminDashboard';
 import { MountainInputs } from './MountainInputs';
 import './admin.css';
 
@@ -13,14 +14,17 @@ const pages = {
   sources: '산 및 원천자료',
   satellite: '위성영상 관리',
   jobs: '분석 작업',
-  publication: '검수 및 공개',
+  publication: '결과 검수 및 적용',
 };
+export type AdminSection = keyof typeof pages;
 
 export function AdminPage({
   mountains,
   mountain,
   segment,
-  start,
+  page,
+  onPageChange,
+  admin,
   onBack,
   onMountainRegistered,
   onPublicationChanged,
@@ -28,16 +32,17 @@ export function AdminPage({
   mountains: { id: string; name: string }[];
   mountain?: string;
   segment?: string;
-  start: 'overview' | 'inspection';
+  page: AdminSection;
+  onPageChange: (page: AdminSection) => void;
+  admin: ReturnType<typeof useAdminSession>;
   onBack: () => void;
   onMountainRegistered: () => void;
   onPublicationChanged: () => void;
 }) {
-  const [page, setPage] = useState<keyof typeof pages>(start);
   const [chosenMountain, setChosenMountain] = useState<string>();
   const target = chosenMountain ?? mountain ?? '';
   const [revision, setRevision] = useState(0);
-  const { session, api, message, pending, login, logout } = useAdminSession();
+  const { session, api, message, pending, login } = admin;
   const site = mountains.find(({ id }) => id === target);
   const selectedSegment = mountain === target ? segment : undefined;
 
@@ -51,133 +56,150 @@ export function AdminPage({
     return (
       <main className="admin-page admin-login">
         <div className="admin-login-brand">
-          <strong>RidgeLens</strong>
-          <p>등산로 환경 분석 및 관리</p>
+          <strong>RIDGELENS / OPERATIONS</strong>
+          <h1>
+            데이터에서
+            <br />
+            산행 환경까지
+          </h1>
+          <p>위성·지형·기상 데이터를 활용해 등산로 관리 판단을 지원합니다.</p>
+          <ol>
+            <li>산별 원천자료 등록</li>
+            <li>비동기 분석</li>
+            <li>결과 검수 및 환경 분석 적용</li>
+          </ol>
         </div>
-        <form
-          className="admin-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void login(new FormData(event.currentTarget));
-          }}
-        >
-          <h1>관리자 로그인</h1>
-          <label>
-            계정
-            <input name="username" autoComplete="username" required />
-          </label>
-          <label>
-            비밀번호
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          {message && <p role="alert">{message}</p>}
-          <button className="admin-primary" type="submit" disabled={pending}>
-            {pending ? '로그인 확인 중' : '로그인'}
-          </button>
-          <button type="button" onClick={onBack}>
-            지도로 돌아가기
-          </button>
-        </form>
+        <div className="admin-login-panel">
+          <form
+            className="admin-card admin-login-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void login(new FormData(event.currentTarget));
+            }}
+          >
+            <h2>관리자 로그인</h2>
+            <p>계정 정보를 입력해 관리자 공간에 접속하세요.</p>
+            <label>
+              아이디
+              <input
+                name="username"
+                autoComplete="username"
+                placeholder="관리자 아이디 입력"
+                required
+              />
+            </label>
+            <label>
+              비밀번호
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="비밀번호 입력"
+                required
+              />
+            </label>
+            {message && <p role="alert">{message}</p>}
+            <button className="admin-primary" type="submit" disabled={pending}>
+              {pending ? '로그인 확인 중' : '로그인'}
+            </button>
+            <button className="admin-login-back" type="button" onClick={onBack}>
+              환경 분석으로 돌아가기
+            </button>
+            <p className="admin-login-note">
+              발급된 관리자 계정만 이용할 수 있습니다.
+            </p>
+          </form>
+        </div>
       </main>
     );
 
   return (
-    <main className="admin-page">
-      <header className="admin-title">
-        <div>
-          <p>관리자 / {pages[page]}</p>
-          <h1>{pages[page]}</h1>
-        </div>
-        <div className="admin-actions">
-          <span>{session.username}</span>
-          <button type="button" onClick={onBack}>
-            지도로 돌아가기
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => void logout()}
-          >
-            로그아웃
-          </button>
-        </div>
-      </header>
-      <nav className="admin-tabs" aria-label="관리자 메뉴">
-        {Object.entries(pages).map(([key, name]) => (
-          <button
-            type="button"
-            key={key}
-            aria-current={page === key ? 'page' : undefined}
-            onClick={() => setPage(key as keyof typeof pages)}
-          >
-            {name}
-          </button>
-        ))}
-      </nav>
-      {message && <p role="alert">{message}</p>}
-      <label className="admin-target">
-        대상 산{' '}
-        <select
-          value={target}
-          onChange={(event) => setChosenMountain(event.target.value)}
-        >
-          <option value="">산 선택</option>
-          {mountains.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+    <main className={`admin-page admin-page--${page}`}>
+      {page !== 'inspection' && (
+        <>
+          <header className="admin-title">
+            <div>
+              <p>관리자 / {pages[page]}</p>
+              <h1>{page === 'jobs' ? '비동기 분석 작업 관리' : pages[page]}</h1>
+              <p className="admin-title-description">
+                {page === 'overview'
+                  ? '등록 자료와 분석 작업, 결과 공개 상태를 확인합니다.'
+                  : page === 'jobs'
+                    ? '분석 요청, 비동기 실행 상태 및 실패 사유를 관리합니다.'
+                    : page === 'publication'
+                      ? '산출물을 검수하고 공개 버전과 복원 이력을 관리합니다.'
+                      : page === 'sources'
+                        ? '산별 등산로 및 래스터 원천자료를 등록합니다.'
+                        : '등록된 NDVI 관측 자료와 분석 작업을 관리합니다.'}
+              </p>
+            </div>
+            {page === 'overview' && (
+              <div className="admin-actions">
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => onPageChange('jobs')}
+                >
+                  새 분석 요청
+                </button>
+              </div>
+            )}
+          </header>
+          <nav className="admin-tabs" aria-label="관리자 메뉴">
+            {(page === 'sources' || page === 'satellite'
+              ? (['sources', 'satellite'] as const)
+              : (['overview', 'jobs', 'publication'] as const)
+            ).map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-current={page === key ? 'page' : undefined}
+                onClick={() => onPageChange(key)}
+              >
+                {pages[key]}
+              </button>
+            ))}
+          </nav>
+          {message && <p role="alert">{message}</p>}
+          {page !== 'jobs' && page !== 'publication' && (
+            <label className="admin-target">
+              대상 산{' '}
+              <select
+                value={target}
+                onChange={(event) => setChosenMountain(event.target.value)}
+              >
+                <option value="">산 선택</option>
+                {mountains.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
       {page === 'overview' && (
-        <div className="admin-grid">
-          <MountainInputs
-            api={api}
-            mountain={target}
-            satellite={false}
-            revision={revision}
-          />
-          <MountainInputs
-            api={api}
-            mountain={target}
-            satellite
-            revision={revision}
-          />
-          <AnalysisJobs
-            key={target}
-            api={api}
-            mountain={target}
-            panel="overview"
-          />
-        </div>
+        <AdminDashboard
+          mountains={mountains}
+          mountain={target}
+          api={api}
+          onPageChange={onPageChange}
+        />
       )}
       {page === 'inspection' && (
-        <section className="admin-card">
-          <h2>
-            {selectedSegment
-              ? `${site?.name ?? target} · 구간 ${selectedSegment}`
-              : '점검할 구간을 선택하세요'}
-          </h2>
-          {target && selectedSegment ? (
-            <InspectionEditor
-              key={`${target}/${selectedSegment}`}
-              path={`/api/admin/mountains/${encodeURIComponent(target)}/trails/${encodeURIComponent(selectedSegment)}/inspections`}
-              api={api}
-            />
-          ) : (
-            <button type="button" onClick={onBack}>
-              지도에서 구간 선택
-            </button>
-          )}
-        </section>
+        <FieldInspectionPage
+          mountainId={target}
+          mountainName={site?.name ?? target}
+          segmentId={selectedSegment}
+          api={api}
+          onBack={onBack}
+          mountains={mountains}
+          onMountainChange={setChosenMountain}
+        />
       )}
       {page === 'sources' && (
-        <div className="admin-grid">
+        <div className="admin-source-page">
           <MountainInputs
             api={api}
             mountain={target}
@@ -186,9 +208,11 @@ export function AdminPage({
           />
           <SourceFiles api={api} />
           <AnalysisJobs
-            key={target}
+            key={`sources/${target}`}
             api={api}
             mountain={target}
+            mountains={mountains}
+            onMountainChange={setChosenMountain}
             panel="sources"
             onRegistered={() => {
               setRevision((value) => value + 1);
@@ -228,6 +252,8 @@ export function AdminPage({
             key={`${page}/${target}`}
             api={api}
             mountain={target}
+            mountains={mountains}
+            onMountainChange={setChosenMountain}
             panel={page}
             onPublicationChanged={onPublicationChanged}
           />
