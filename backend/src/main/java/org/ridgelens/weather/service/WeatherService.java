@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.ridgelens.weather.dto.WeatherReadingResponse;
 import org.ridgelens.weather.dto.WeatherResponse;
 import org.ridgelens.weather.dto.WeatherResponse.Measure;
+import org.ridgelens.weather.model.WeatherSnapshot;
 import org.ridgelens.weather.repository.WeatherRepository;
 import org.springframework.stereotype.Service;
 
@@ -15,6 +16,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WeatherService {
   private final WeatherRepository store;
+
+  public WeatherSnapshot snapshot(String mountainId, OffsetDateTime asOf, boolean explicitAsOf) {
+    return store.snapshot(mountainId, asOf, explicitAsOf);
+  }
 
   public WeatherResponse weather(
       String mountainId,
