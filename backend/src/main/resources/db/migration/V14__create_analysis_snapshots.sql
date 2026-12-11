@@ -1,6 +1,6 @@
 CREATE TABLE mountain_analysis_snapshots (
-                                             mountain_id varchar(80) NOT NULL REFERENCES mountains(id),
     id uuid PRIMARY KEY,
+    mountain_id varchar(80) NOT NULL REFERENCES mountains(id),
     reference_date date NOT NULL,
     as_of timestamptz NOT NULL,
     season text NOT NULL CHECK (season IN ('spring', 'summer', 'autumn', 'winter')),

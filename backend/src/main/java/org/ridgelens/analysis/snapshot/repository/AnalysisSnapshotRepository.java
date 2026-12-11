@@ -3,6 +3,7 @@ package org.ridgelens.analysis.snapshot.repository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -190,6 +191,139 @@ public class AnalysisSnapshotRepository {
               rows.getObject("created_at", OffsetDateTime.class));
         },
         id);
+  }
+
+  public List<Map<String, Object>> metrics(UUID snapshotId, int limit, int offset) {
+    return jdbc.queryForList(
+        """
+        WITH snapshot AS (
+          SELECT s.id,s.mountain_id,s.source_refs,
+                 s.source_refs->'ndvi'->>'assetId' AS asset_id,
+                 s.source_refs->'ndvi'->>'algorithmVersion' AS algorithm_version,
+                 s.source_refs->'ndvi'->>'configHash' AS config_hash
+          FROM mountain_analysis_snapshots s WHERE s.id=?
+        )
+        SELECT ms.segment_id::text AS segment_id,ms.length_m,
+          n.mean_ndvi,n.n_target,n.n_inside,n.n_numeric,n.n_valid,n.numeric_coverage,n.valid_coverage,
+          n.mean_status,n.quality_mask_status,a.observed_on,
+          sn.source_refs->'ndvi' AS ndvi_source,
+          sun.mean_sun_minutes,sun.coverage,sun.window_start,sun.window_end,sun.window_minutes,
+          sn.source_refs->'sunlight' AS sunlight_source
+        FROM snapshot sn
+        JOIN mountain_analysis_segments ms ON ms.snapshot_id=sn.id
+        LEFT JOIN segment_ndvi_stats n ON n.segment_id=ms.segment_id
+          AND n.asset_id=CAST(sn.asset_id AS uuid)
+          AND n.algorithm_version=sn.algorithm_version AND n.config_hash=sn.config_hash
+        LEFT JOIN raster_assets a ON a.asset_id=CAST(sn.asset_id AS uuid)
+        LEFT JOIN LATERAL (
+          SELECT x.mean_sun_minutes,x.coverage,x.window_start,x.window_end,
+                 EXTRACT(EPOCH FROM x.window_end-x.window_start)/60 AS window_minutes
+          FROM jsonb_array_elements(COALESCE(sn.source_refs->'sunlight'->'slots','[]'::jsonb)) slot
+          JOIN segment_sunlight x ON x.analysis_id=slot->>'analysisId'
+            AND x.segment_id=ms.segment_id
+            AND x.window_start=(slot->>'from')::timestamptz
+            AND x.window_end=(slot->>'to')::timestamptz
+          WHERE slot->>'status'='AVAILABLE'
+            AND jsonb_array_length(COALESCE(sn.source_refs->'sunlight'->'slots','[]'::jsonb))=1
+          ORDER BY x.window_start LIMIT 1
+        ) sun ON true
+        ORDER BY ms.segment_id LIMIT ? OFFSET ?
+        """,
+        snapshotId,
+        limit,
+        offset);
+  }
+
+  public long metricCount(UUID snapshotId) {
+    Long count =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM mountain_analysis_segments WHERE snapshot_id=?",
+            Long.class,
+            snapshotId);
+    return count == null ? 0 : count;
+  }
+
+  public UUID createMetricSet(UUID snapshotId) {
+    UUID requested = UUID.randomUUID();
+    jdbc.update(
+        "INSERT INTO mountain_analysis_metric_sets(id,snapshot_id,aggregation_version,status) VALUES(?,?,?,'BUILDING') ON CONFLICT(snapshot_id,aggregation_version) DO NOTHING",
+        requested,
+        snapshotId,
+        "r04-metrics-v1");
+    UUID id =
+        jdbc.queryForObject(
+            "SELECT id FROM mountain_analysis_metric_sets WHERE snapshot_id=? AND aggregation_version=? FOR UPDATE",
+            UUID.class,
+            snapshotId,
+            "r04-metrics-v1");
+    String status =
+        jdbc.queryForObject(
+            "SELECT status FROM mountain_analysis_metric_sets WHERE id=?", String.class, id);
+    if ("READY".equals(status)) return id;
+    List<Map<String, Object>> rows = metrics(snapshotId, Integer.MAX_VALUE, 0);
+    jdbc.batchUpdate(
+        "INSERT INTO mountain_analysis_metric_segments(metric_set_id,snapshot_id,segment_id,length_m,metrics) VALUES(?,?,CAST(? AS bigint),?,CAST(? AS jsonb))",
+        rows,
+        200,
+        (statement, row) -> {
+          statement.setObject(1, id);
+          statement.setObject(2, snapshotId);
+          statement.setString(3, row.get("segment_id").toString());
+          statement.setDouble(4, ((Number) row.get("length_m")).doubleValue());
+          statement.setString(5, json.writeValueAsString(row));
+        });
+    Long storedCount =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM mountain_analysis_metric_segments WHERE metric_set_id=?",
+            Long.class,
+            id);
+    long expectedCount = metricCount(snapshotId);
+    if (storedCount == null || storedCount != expectedCount)
+      throw new IllegalStateException("Metric set is incomplete");
+    jdbc.update("UPDATE mountain_analysis_metric_sets SET status='READY' WHERE id=?", id);
+    return id;
+  }
+
+  public List<JsonNode> storedMetrics(UUID snapshotId, int limit, int offset) {
+    return jdbc.query(
+        "SELECT m.metrics::text FROM mountain_analysis_metric_sets s JOIN mountain_analysis_metric_segments m ON m.metric_set_id=s.id WHERE s.snapshot_id=? AND s.aggregation_version='r04-metrics-v1' AND s.status='READY' ORDER BY m.segment_id LIMIT ? OFFSET ?",
+        (row, index) -> json.readTree(row.getString(1)),
+        snapshotId,
+        limit,
+        offset);
+  }
+
+  public JsonNode storedMetric(UUID snapshotId, long segmentId) {
+    return jdbc.query(
+        "SELECT m.metrics::text FROM mountain_analysis_metric_sets s JOIN mountain_analysis_metric_segments m ON m.metric_set_id=s.id WHERE s.snapshot_id=? AND s.aggregation_version='r04-metrics-v1' AND s.status='READY' AND m.segment_id=?",
+        rows -> rows.next() ? json.readTree(rows.getString(1)) : null,
+        snapshotId,
+        segmentId);
+  }
+
+  public UUID readyMetricSet(UUID snapshotId) {
+    return jdbc.query(
+        "SELECT id FROM mountain_analysis_metric_sets WHERE snapshot_id=? AND aggregation_version='r04-metrics-v1' AND status='READY'",
+        rows -> rows.next() ? rows.getObject(1, UUID.class) : null,
+        snapshotId);
+  }
+
+  public long storedMetricCount(UUID snapshotId) {
+    Long count =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM mountain_analysis_metric_segments m JOIN mountain_analysis_metric_sets s ON s.id=m.metric_set_id WHERE s.snapshot_id=? AND s.status='READY'",
+            Long.class,
+            snapshotId);
+    return count == null ? 0 : count;
+  }
+
+  public double trailsForSnapshotLength(UUID snapshotId) {
+    Double length =
+        jdbc.queryForObject(
+            "SELECT COALESCE(sum(length_m),0) FROM mountain_analysis_segments WHERE snapshot_id=?",
+            Double.class,
+            snapshotId);
+    return length == null ? 0 : length;
   }
 
   public record TrailRef(long id, double lengthM, String sourceVersion, String geometrySignature) {}

@@ -120,7 +120,198 @@ public class AnalysisSnapshotService {
   }
 
   public AnalysisSnapshotResponse get(UUID id) {
-    return response(requiredSnapshot(id));
+    AnalysisSnapshotResponse base = response(requiredSnapshot(id));
+    Map<String, Object> summary = summary(id);
+    return new AnalysisSnapshotResponse(
+        base.snapshotId(),
+        base.mountainId(),
+        base.mountainName(),
+        base.referenceDate(),
+        base.asOf(),
+        base.season(),
+        base.targetSeasonYear(),
+        base.simulationDate(),
+        base.from(),
+        base.to(),
+        base.status(),
+        base.policyVersion(),
+        base.defaultFocus(),
+        new AnalysisSnapshotResponse.Summary(
+            base.summary().totalSegments(), (String) summary.get("aggregationStatus")),
+        base.sourceRefs(),
+        base.cards(),
+        base.createdAt());
+  }
+
+  public Map<String, Object> summary(UUID id) {
+    SnapshotRow snapshot = requiredSnapshot(id);
+    List<tools.jackson.databind.JsonNode> rows = repository.storedMetrics(id, Integer.MAX_VALUE, 0);
+    UUID metricSetId = repository.readyMetricSet(id);
+    if (metricSetId == null)
+      return Map.of(
+          "snapshotId",
+          id,
+          "aggregationId",
+          "NOT_COMPUTED",
+          "aggregationVersion",
+          "r04-metrics-v1",
+          "aggregationStatus",
+          "NOT_COMPUTED",
+          "totalSegments",
+          repository.metricCount(id),
+          "totalLengthM",
+          repository.trailsForSnapshotLength(id),
+          "ndvi",
+          Map.of("status", "NOT_COMPUTED"),
+          "sunlight",
+          Map.of("status", "NOT_COMPUTED"),
+          "weatherStatus",
+          snapshot.sourceRefs().path("weather").path("status").asText("UNAVAILABLE"),
+          "terrainStatus",
+          "NOT_COMPUTED");
+    double totalLength = rows.stream().mapToDouble(row -> number(row, "length_m")).sum();
+    double ndviLength = 0,
+        verifiedLength = 0,
+        verifiedValueLength = 0,
+        unknownLength = 0,
+        failedLength = 0;
+    double ndviWeighted = 0, verifiedWeighted = 0;
+    int ndviCount = 0, verifiedCount = 0, unknownCount = 0, failedCount = 0, unavailableCount = 0;
+    double sunLength = 0, sunWeighted = 0;
+    int sunCount = 0;
+    for (tools.jackson.databind.JsonNode row : rows) {
+      double length = number(row, "length_m");
+      Double ndvi = nullableNumber(row, "mean_ndvi");
+      String meanStatus = row.path("mean_status").asText(null);
+      String qa = row.path("quality_mask_status").asText(null);
+      if (!row.path("mean_status").isNull()) {
+        if ("verified".equalsIgnoreCase(qa)) {
+          verifiedCount++;
+          verifiedLength += length;
+        } else if ("unknown".equalsIgnoreCase(qa)) {
+          unknownCount++;
+          unknownLength += length;
+        } else {
+          failedCount++;
+          failedLength += length;
+        }
+      }
+      if (ndvi != null
+          && ndvi >= -1
+          && ndvi <= 1
+          && ("verified".equalsIgnoreCase(meanStatus)
+              || "provisional".equalsIgnoreCase(meanStatus))) {
+        ndviCount++;
+        ndviLength += length;
+        ndviWeighted += ndvi * length;
+        if ("verified".equalsIgnoreCase(qa)) {
+          verifiedWeighted += ndvi * length;
+          verifiedValueLength += length;
+        }
+      } else {
+        unavailableCount++;
+      }
+      Double sun = nullableNumber(row, "mean_sun_minutes");
+      if (sun != null) {
+        sunCount++;
+        sunLength += length;
+        sunWeighted += sun * length;
+      }
+    }
+    Map<String, Object> ndvi = new LinkedHashMap<>();
+    ndvi.put("numericSegments", ndviCount);
+    ndvi.put("numericLengthM", ndviLength);
+    ndvi.put("numericLengthRatio", ratio(ndviLength, totalLength));
+    ndvi.put("lengthWeightedMean", mean(ndviWeighted, ndviLength));
+    ndvi.put("verifiedSegments", verifiedCount);
+    ndvi.put("verifiedLengthM", verifiedLength);
+    ndvi.put("verifiedLengthWeightedMean", mean(verifiedWeighted, verifiedValueLength));
+    ndvi.put("verifiedValueLengthM", verifiedValueLength);
+    ndvi.put("unknownQualitySegments", unknownCount);
+    ndvi.put("unknownQualityLengthM", unknownLength);
+    ndvi.put("qualityFailedSegments", failedCount);
+    ndvi.put("qualityFailedLengthM", failedLength);
+    ndvi.put("unavailableSegments", unavailableCount);
+    ndvi.put(
+        "population",
+        "mean_status=verified or provisional and NDVI in [-1,1]; QA groups reported separately");
+    Map<String, Object> sunlightSummary = new LinkedHashMap<>();
+    sunlightSummary.put("availableSegments", sunCount);
+    sunlightSummary.put("availableLengthM", sunLength);
+    sunlightSummary.put("availableLengthRatio", ratio(sunLength, totalLength));
+    sunlightSummary.put("lengthWeightedMeanMinutes", mean(sunWeighted, sunLength));
+    double windowMinutes =
+        rows.stream()
+            .map(row -> nullableNumber(row, "window_minutes"))
+            .filter(java.util.Objects::nonNull)
+            .findFirst()
+            .orElse(0d);
+    sunlightSummary.put(
+        "lengthWeightedMeanExposureRatio",
+        windowMinutes <= 0 || sunLength <= 0 ? null : sunWeighted / (sunLength * windowMinutes));
+    sunlightSummary.put("window", snapshot.sourceRefs().path("sunlight").path("slots"));
+    sunlightSummary.put(
+        "status",
+        sunCount == rows.size() && !rows.isEmpty()
+            ? "READY"
+            : sunCount > 0 ? "PARTIAL" : "NOT_COMPUTED");
+    return Map.of(
+        "snapshotId",
+        id,
+        "aggregationId",
+        "derived-v1",
+        "aggregationVersion",
+        "r04-metrics-v1",
+        "aggregationStatus",
+        "READY",
+        "totalSegments",
+        rows.size(),
+        "totalLengthM",
+        totalLength,
+        "ndvi",
+        ndvi,
+        "sunlight",
+        sunlightSummary,
+        "weatherStatus",
+        snapshot.sourceRefs().path("weather").path("status").asText("UNAVAILABLE"),
+        "terrainStatus",
+        "NOT_COMPUTED");
+  }
+
+  public Map<String, Object> segments(UUID id, int limit, int offset) {
+    SnapshotRow snapshot = requiredSnapshot(id);
+    List<tools.jackson.databind.JsonNode> rows = repository.storedMetrics(id, limit, offset);
+    long count = repository.storedMetricCount(id);
+    return Map.of(
+        "snapshotId", id,
+        "aggregationStatus", count == 0 ? "NOT_COMPUTED" : "READY",
+        "total", count,
+        "limit", limit,
+        "offset", offset,
+        "segments", rows,
+        "sourceRefs", snapshot.sourceRefs());
+  }
+
+  public Map<String, Object> segment(UUID id, long segmentId) {
+    requiredSnapshot(id);
+    var row = repository.storedMetric(id, segmentId);
+    if (row == null) throw ApiException.notFound("Segment is not part of this analysis snapshot");
+    return Map.of("snapshotId", id, "segment", row);
+  }
+
+  @Transactional
+  public Map<String, Object> aggregate(UUID id) {
+    requiredSnapshot(id);
+    UUID metricSetId = repository.createMetricSet(id);
+    return Map.of(
+        "snapshotId",
+        id,
+        "aggregationId",
+        metricSetId,
+        "aggregationVersion",
+        "r04-metrics-v1",
+        "aggregationStatus",
+        "READY");
   }
 
   private SnapshotRow requiredSnapshot(UUID id) {
@@ -365,6 +556,22 @@ public class AnalysisSnapshotService {
     if (ready == slots.size()) return "READY";
     if (ready == 0) return "NOT_COMPUTED";
     return "PARTIAL";
+  }
+
+  private static double number(tools.jackson.databind.JsonNode node, String field) {
+    return node.path(field).isNumber() ? node.path(field).doubleValue() : 0;
+  }
+
+  private static Double nullableNumber(tools.jackson.databind.JsonNode node, String field) {
+    return node.path(field).isNumber() ? node.path(field).doubleValue() : null;
+  }
+
+  private static Double mean(double weighted, double length) {
+    return length <= 0 ? null : weighted / length;
+  }
+
+  private static Double ratio(double numerator, double denominator) {
+    return denominator <= 0 ? null : numerator / denominator;
   }
 
   private static Window validateWindow(AnalysisSnapshotRequest request) {
