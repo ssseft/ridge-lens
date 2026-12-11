@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.hike.dto.HikeContextResponse;
 import org.ridgelens.hike.dto.HikeContextResponse.Vegetation;
@@ -19,19 +20,12 @@ import org.ridgelens.weather.service.WeatherService;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class HikeContextService {
   private final WeatherService weatherService;
   private final SunlightService sun;
   private final NdviService ndvi;
   private final RasterService assets;
-
-  public HikeContextService(
-      WeatherService weatherService, SunlightService sun, NdviService ndvi, RasterService assets) {
-    this.weatherService = weatherService;
-    this.sun = sun;
-    this.ndvi = ndvi;
-    this.assets = assets;
-  }
 
   public HikeContextResponse context(
       String mountainId,

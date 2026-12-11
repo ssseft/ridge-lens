@@ -1,17 +1,15 @@
 package org.ridgelens.mountain.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.mountain.dto.MountainResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class MountainRepository {
   private final JdbcTemplate jdbc;
-
-  public MountainRepository(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public List<MountainResponse> list() {
     return jdbc.query(

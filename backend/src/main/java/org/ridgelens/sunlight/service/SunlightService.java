@@ -3,6 +3,7 @@ package org.ridgelens.sunlight.service;
 import static org.ridgelens.global.time.ServiceTime.SEOUL;
 
 import java.time.OffsetDateTime;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.sunlight.dto.SegmentSunlightResponse;
 import org.ridgelens.sunlight.dto.SunlightWindowResponse;
@@ -11,14 +12,10 @@ import org.ridgelens.trail.service.TrailService;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class SunlightService {
   private final SunlightRepository repository;
   private final TrailService trails;
-
-  public SunlightService(SunlightRepository repository, TrailService trails) {
-    this.repository = repository;
-    this.trails = trails;
-  }
 
   public SunlightWindowResponse window(String mountainId, OffsetDateTime from, OffsetDateTime to) {
     if (!from.isBefore(to)) throw ApiException.badRequest("Invalid sunlight window");

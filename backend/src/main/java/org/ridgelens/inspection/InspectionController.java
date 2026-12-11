@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.admin.AdminSessions;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.trail.service.TrailService;
@@ -14,16 +15,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@RequiredArgsConstructor
 class InspectionController {
   private final JdbcTemplate db;
   private final TransactionTemplate tx;
   private final TrailService trails;
-
-  InspectionController(JdbcTemplate db, TransactionTemplate tx, TrailService trails) {
-    this.db = db;
-    this.tx = tx;
-    this.trails = trails;
-  }
 
   @GetMapping("/api/mountains/{mountain}/trails/{segment}/inspections")
   List<PublicInspection> published(@PathVariable String mountain, @PathVariable long segment) {

@@ -2,6 +2,7 @@ package org.ridgelens.weather.repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.weather.dto.WeatherAttemptResponse;
 import org.ridgelens.weather.dto.WeatherReadingResponse;
 import org.ridgelens.weather.model.MountainWeatherSource;
@@ -10,12 +11,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class WeatherRepository {
   private final JdbcTemplate jdbc;
-
-  public WeatherRepository(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public MountainWeatherSource source(String mountain) {
     return jdbc.query(

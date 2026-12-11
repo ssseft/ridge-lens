@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.weather.dto.WeatherReadingResponse;
 import org.ridgelens.weather.dto.WeatherResponse;
 import org.ridgelens.weather.dto.WeatherResponse.Measure;
@@ -11,12 +12,9 @@ import org.ridgelens.weather.repository.WeatherRepository;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class WeatherService {
   private final WeatherRepository store;
-
-  public WeatherService(WeatherRepository store) {
-    this.store = store;
-  }
 
   public WeatherResponse weather(
       String mountainId,

@@ -6,31 +6,20 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.admin.AdminSessions;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/admin")
+@RequiredArgsConstructor
 class OperationsController {
   private final AnalysisJobs jobs;
   private final OperationFiles files;
   private final SourceIntake intake;
   private final AnalysisPublication publication;
   private final JdbcTemplate db;
-
-  OperationsController(
-      AnalysisJobs jobs,
-      OperationFiles files,
-      SourceIntake intake,
-      AnalysisPublication publication,
-      JdbcTemplate db) {
-    this.jobs = jobs;
-    this.files = files;
-    this.intake = intake;
-    this.publication = publication;
-    this.db = db;
-  }
 
   @PostMapping(path = "/files", consumes = "application/octet-stream")
   OperationFiles.Uploaded upload(

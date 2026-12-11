@@ -4,20 +4,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
+@RequiredArgsConstructor
 class OperationResults {
   private final OperationFiles files;
   private final JsonMapper json;
-
-  OperationResults(OperationFiles files, JsonMapper json) {
-    this.files = files;
-    this.json = json;
-  }
 
   Path verify(AnalysisJobs.Job job, boolean finalizeFiles) {
     if (!job.state().equals("SUCCEEDED") || job.result() == null)

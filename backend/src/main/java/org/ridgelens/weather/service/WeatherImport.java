@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.weather.client.KmaWeatherClient;
 import org.ridgelens.weather.model.WeatherSample;
 import org.ridgelens.weather.repository.WeatherRepository;
@@ -21,17 +22,12 @@ import tools.jackson.core.JacksonException;
 
 @Component
 @ConditionalOnProperty(name = "ridgelens.weather.import", havingValue = "true")
+@RequiredArgsConstructor
 class WeatherImport implements ApplicationRunner {
   private static final Logger LOG = LoggerFactory.getLogger(WeatherImport.class);
   private final KmaWeatherClient kma;
   private final WeatherRepository store;
   private final TransactionTemplate transaction;
-
-  WeatherImport(KmaWeatherClient kma, WeatherRepository store, TransactionTemplate transaction) {
-    this.kma = kma;
-    this.store = store;
-    this.transaction = transaction;
-  }
 
   @Override
   public void run(ApplicationArguments args) {

@@ -1,17 +1,15 @@
 package org.ridgelens.trail.service;
 
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.trail.dto.TrailCollectionResponse;
 import org.ridgelens.trail.repository.TrailRepository;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class TrailService {
   private final TrailRepository repository;
-
-  public TrailService(TrailRepository repository) {
-    this.repository = repository;
-  }
 
   public TrailCollectionResponse list(String mountainId) {
     var collection = repository.find(mountainId);

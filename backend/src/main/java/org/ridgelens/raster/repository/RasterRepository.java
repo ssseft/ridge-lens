@@ -3,18 +3,16 @@ package org.ridgelens.raster.repository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.raster.model.RasterAssetRow;
 import org.ridgelens.raster.model.RasterMetadata;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class RasterRepository {
   private final JdbcTemplate jdbc;
-
-  public RasterRepository(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public List<String> previousChecksums(String dataset, String version, String tile) {
     return jdbc.query(

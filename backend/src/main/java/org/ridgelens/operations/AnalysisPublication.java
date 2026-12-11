@@ -70,6 +70,7 @@ class AnalysisPublication {
     var job = jobs.get(id, true);
     String scope = scope(job);
     if (job.reviewedAt() == null) throw ApiException.conflict("Review required before publication");
+    lockSeason(job);
     lock(scope, job, expected, actor);
     var report = examined(job, true);
     JsonNode target =
@@ -83,6 +84,7 @@ class AnalysisPublication {
                 .put("jobId", id.toString())
                 .put("analysisId", report.path("analysisId").asText());
     store(job, report);
+    if (job.kind().equals("NDVI")) replaceSeason(job, actor);
     activate(job, target);
     return record(scope, expected + 1, target, actor);
   }
@@ -93,6 +95,7 @@ class AnalysisPublication {
     String scope = scope(job);
     if (revision < 0 || revision >= expected)
       throw ApiException.badRequest("Choose an earlier revision");
+    lockSeason(job);
     lock(scope, job, expected, actor);
     var rows =
         db.query(
@@ -104,6 +107,7 @@ class AnalysisPublication {
     JsonNode target = rows.get(0);
     if (target.hasNonNull("jobId"))
       examined(jobs.get(UUID.fromString(target.path("jobId").asText()), false), false);
+    if (job.kind().equals("NDVI") && target.path("visible").asBoolean()) replaceSeason(job, actor);
     activate(job, target);
     return record(scope, expected + 1, target, actor);
   }
@@ -162,6 +166,72 @@ class AnalysisPublication {
           scope,
           baseline.toString(),
           actor);
+  }
+
+  private void lockSeason(AnalysisJobs.Job job) {
+    if (!job.kind().equals("NDVI")) return;
+    var asset = job.request().path("asset");
+    String key =
+        "NDVI-season/"
+            + job.mountainId()
+            + "/"
+            + asset.path("season").asText()
+            + "/"
+            + asset.path("seasonYear").asInt();
+    db.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", r -> {}, key);
+  }
+
+  private void replaceSeason(AnalysisJobs.Job job, String actor) {
+    var asset = job.request().path("asset");
+    var previous =
+        db.query(
+            """
+        SELECT m.asset_id,v.algorithm_version,v.config_hash FROM mountain_raster_assets m
+        LEFT JOIN active_segment_ndvi v USING(mountain_id,asset_id)
+        WHERE m.mountain_id=? AND m.season=? AND m.season_year=? AND m.published AND m.asset_id<>?
+        ORDER BY m.asset_id FOR UPDATE OF m
+        """,
+            (r, i) ->
+                json.createObjectNode()
+                    .put("assetId", r.getString(1))
+                    .put("visible", true)
+                    .put("version", r.getString(2))
+                    .put("config", r.getString(3)),
+            job.mountainId(),
+            asset.path("season").asText(),
+            asset.path("seasonYear").asInt(),
+            asset(job));
+    for (var baseline : previous) {
+      String oldScope = "NDVI/" + job.mountainId() + "/" + baseline.path("assetId").asText();
+      int created =
+          db.update(
+              "INSERT INTO analysis_publications(scope,target) VALUES(?,CAST(? AS jsonb)) ON CONFLICT DO NOTHING",
+              oldScope,
+              baseline.toString());
+      int revision =
+          db.queryForObject(
+              "SELECT revision FROM analysis_publications WHERE scope=? FOR UPDATE",
+              Integer.class,
+              oldScope);
+      if (created == 1)
+        db.update(
+            "INSERT INTO analysis_publication_history(scope,revision,target,changed_by) VALUES(?,0,CAST(? AS jsonb),?)",
+            oldScope,
+            baseline.toString(),
+            actor);
+      var target =
+          db.queryForObject(
+              "SELECT target::text FROM analysis_publications WHERE scope=?",
+              String.class,
+              oldScope);
+      var hidden = json.readTree(target).deepCopy();
+      ((tools.jackson.databind.node.ObjectNode) hidden).put("visible", false);
+      db.update(
+          "UPDATE mountain_raster_assets SET published=false WHERE mountain_id=? AND asset_id=?",
+          job.mountainId(),
+          UUID.fromString(baseline.path("assetId").asText()));
+      record(oldScope, revision + 1, hidden, actor);
+    }
   }
 
   private JsonNode baseline(AnalysisJobs.Job job) {

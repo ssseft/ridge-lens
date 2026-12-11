@@ -52,13 +52,18 @@ def validate(manifest_path, raster_path):
     return manifest
 
 
-def register(manifest, raster_path, endpoint, username):
+def login(endpoint, username):
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
     login = Request(urljoin(endpoint, "admin/session"),
                     data=json.dumps({"username": username, "password": getpass.getpass("Password: ")}).encode(),
                     headers={"Content-Type": "application/json", "X-RidgeLens-Login": "1"})
     with opener.open(login) as response:
         csrf = json.load(response)["csrf"]
+    return opener, csrf
+
+
+def register(manifest, raster_path, endpoint, username=None, *, session=None):
+    opener, csrf = session if session else login(endpoint, username)
     boundary = "----RidgeLens" + uuid.uuid4().hex
     fields = [
         ("manifest", json.dumps(manifest).encode()),
@@ -89,7 +94,7 @@ def register(manifest, raster_path, endpoint, username):
         method="POST",
     )
     with opener.open(request) as response:
-        print(response.read().decode())
+        return json.load(response)
 
 
 def main():
@@ -100,7 +105,7 @@ def main():
     parser.add_argument("--admin", required=True, help="Individual administrator username")
     args = parser.parse_args()
     manifest = validate(args.manifest, args.raster)
-    register(manifest, args.raster, args.url, args.admin)
+    print(json.dumps(register(manifest, args.raster, args.url, args.admin)))
 
 
 if __name__ == "__main__":

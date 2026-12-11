@@ -2,17 +2,15 @@ package org.ridgelens.ndvi.repository;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.ridgelens.ndvi.model.SegmentNdviRow;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class NdviRepository {
   private final JdbcTemplate jdbc;
-
-  public NdviRepository(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public SegmentNdviRow find(String mountainId, long segmentId, UUID assetId, Integer revision) {
     return jdbc.query(
