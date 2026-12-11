@@ -4,6 +4,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.ridgelens.analysis.snapshot.dto.AnalysisSnapshotRequest;
 import org.ridgelens.analysis.snapshot.dto.AnalysisSnapshotResponse;
+import org.ridgelens.analysis.snapshot.service.AnalysisSnapshotRankingService;
 import org.ridgelens.analysis.snapshot.service.AnalysisSnapshotService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AnalysisSnapshotController {
   private final AnalysisSnapshotService service;
+  private final AnalysisSnapshotRankingService rankingService;
 
   @PostMapping("/mountains/{mountainId}/analysis-snapshots")
   public AnalysisSnapshotResponse create(
@@ -34,6 +36,17 @@ public class AnalysisSnapshotController {
   @GetMapping("/analysis-snapshots/{snapshotId}/summary")
   public java.util.Map<String, Object> summary(@PathVariable UUID snapshotId) {
     return service.summary(snapshotId);
+  }
+
+  @GetMapping("/analysis-snapshots/{snapshotId}/rankings")
+  public java.util.Map<String, Object> rankings(
+      @PathVariable UUID snapshotId,
+      @RequestParam String cardKind,
+      @RequestParam(defaultValue = "10") int limit,
+      @RequestParam(defaultValue = "0") int offset) {
+    if (limit < 1 || limit > 100 || offset < 0)
+      throw org.ridgelens.global.error.ApiException.badRequest("Invalid page bounds");
+    return rankingService.rankings(snapshotId, cardKind, limit, offset);
   }
 
   @PostMapping("/analysis-snapshots/{snapshotId}/metrics")

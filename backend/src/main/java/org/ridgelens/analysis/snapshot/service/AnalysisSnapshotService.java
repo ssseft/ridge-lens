@@ -39,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 public class AnalysisSnapshotService {
   private final AnalysisSnapshotRepository repository;
+  private final AnalysisSnapshotRankingService rankingService;
   private final MountainService mountains;
   private final SunlightService sunlight;
   private final WeatherService weather;
@@ -139,7 +140,7 @@ public class AnalysisSnapshotService {
         new AnalysisSnapshotResponse.Summary(
             base.summary().totalSegments(), (String) summary.get("aggregationStatus")),
         base.sourceRefs(),
-        base.cards(),
+        rankingService.cards(id),
         base.createdAt());
   }
 
@@ -259,7 +260,7 @@ public class AnalysisSnapshotService {
         "snapshotId",
         id,
         "aggregationId",
-        "derived-v1",
+        metricSetId,
         "aggregationVersion",
         "r04-metrics-v1",
         "aggregationStatus",
@@ -343,20 +344,8 @@ public class AnalysisSnapshotService {
         defaultFocus,
         new AnalysisSnapshotResponse.Summary(row.totalSegments(), "NOT_COMPUTED_R04"),
         row.sourceRefs(),
-        cards(),
+        rankingService.cards(row.id()),
         row.createdAt());
-  }
-
-  private List<AnalysisSnapshotResponse.Card> cards() {
-    return List.of(
-        new AnalysisSnapshotResponse.Card(
-            "SNOW_INSPECTION", "UNAVAILABLE", "POLICY_UNAPPROVED", null),
-        new AnalysisSnapshotResponse.Card(
-            "LOW_SOLAR_ROUTE", "UNAVAILABLE", "NO_VERIFIED_ROUTES", null),
-        new AnalysisSnapshotResponse.Card(
-            "HIGH_SOLAR_ROUTE", "UNAVAILABLE", "NO_VERIFIED_ROUTES", null),
-        new AnalysisSnapshotResponse.Card(
-            "VEGETATION_ROUTE", "UNAVAILABLE", "NO_VERIFIED_ROUTES", null));
   }
 
   private NdviSelection selectNdvi(

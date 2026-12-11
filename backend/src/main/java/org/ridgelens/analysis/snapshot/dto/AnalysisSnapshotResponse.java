@@ -26,5 +26,14 @@ public record AnalysisSnapshotResponse(
     OffsetDateTime createdAt) {
   public record Summary(int totalSegments, String metricStatus) {}
 
-  public record Card(String kind, String status, String reason, Object topCandidate) {}
+  public record Card(
+      String kind,
+      String status,
+      String reason,
+      Object topCandidate,
+      int eligibleCount,
+      int totalCount,
+      String rankingBasis,
+      String policyVersion,
+      String targetKind) {}
 }
