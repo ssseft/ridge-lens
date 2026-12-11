@@ -1,0 +1,72 @@
+.admin-page--satellite .admin-tabs {
+  width: 100%;
+  margin-bottom: var(--space-6);
+}
+
+.satellite-page {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.satellite-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.satellite-mountain {
+  display: grid;
+  gap: var(--space-1);
+  width: min(100%, 30rem);
+  margin-top: var(--space-3);
+  color: var(--color-muted);
+}
+
+.satellite-preview {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  margin-top: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  color: var(--color-muted);
+}
+
+.satellite-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  list-style: none;
+}
+
+.satellite-steps li {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-height: 9.5rem;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+
+.satellite-steps small {
+  color: var(--color-forest-700);
+}
+
+.satellite-steps span {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.satellite-publication button {
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 65rem) {
+  .satellite-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

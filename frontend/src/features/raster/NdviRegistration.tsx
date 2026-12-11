@@ -17,6 +17,8 @@ export function NdviRegistration({
   };
   return (
     <section className="admin-card">
+      <h2>처리된 NDVI 자료 등록</h2>
+      <p>검수 manifest와 NDVI GeoTIFF를 함께 등록합니다.</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
