@@ -8,6 +8,7 @@ import {
   satelliteViews,
   type SatelliteView,
 } from '../satellite/SatellitePage';
+import { SettingsPage } from '../settings/SettingsPage';
 import { AdminDashboard } from './AdminDashboard';
 import { MountainInputs } from './MountainInputs';
 import './admin.css';
@@ -19,6 +20,7 @@ const pages = {
   satellite: '위성영상 관리',
   jobs: '분석 작업',
   publication: '결과 검수 및 적용',
+  settings: '환경 설정',
 };
 export type AdminSection = keyof typeof pages;
 
@@ -116,6 +118,17 @@ export function AdminPage({
           </form>
         </div>
       </main>
+    );
+
+  if (page === 'settings')
+    return (
+      <SettingsPage
+        onAnalysis={onBack}
+        onCollection={() => {
+          setSatelliteView('collection');
+          onPageChange('satellite');
+        }}
+      />
     );
 
   return (

@@ -5,6 +5,7 @@ const navigation = [
   ['inspection', '현장점검 관리'],
   ['sources', '공간 데이터 관리'],
   ['jobs', '분석 작업 관리'],
+  ['settings', '환경 설정'],
 ] as const;
 
 export function AdminLayout({
@@ -68,9 +69,6 @@ export function AdminLayout({
                 {label}
               </button>
             ))}
-            <button type="button" disabled title="환경 설정은 준비 중입니다.">
-              환경 설정
-            </button>
           </nav>
           <div className="masthead-account">
             <button

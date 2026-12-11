@@ -1,0 +1,126 @@
+.admin-page.settings-page {
+  padding-inline: clamp(var(--space-4), 2vw, var(--space-8));
+}
+
+.settings-page .admin-title {
+  margin-bottom: var(--space-4);
+}
+
+.settings-page .admin-title h1 {
+  font-size: var(--font-heading-1);
+}
+
+.settings-page .admin-metric {
+  gap: var(--space-1);
+  padding: var(--space-4);
+}
+
+.settings-page .admin-metric strong {
+  color: var(--color-ink);
+  font-size: 1.5rem;
+}
+
+.settings-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-4) var(--space-6);
+  margin-top: var(--space-4);
+}
+
+.settings-panels .admin-panel {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6);
+}
+
+.settings-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6) var(--space-4);
+  margin: var(--space-3) 0 var(--space-6);
+}
+
+.settings-spaced .settings-rows {
+  row-gap: clamp(var(--space-4), 3vh, 3rem);
+}
+
+.settings-rows dt,
+.settings-comparison label,
+.settings-divider > p,
+p.settings-divider {
+  color: var(--color-muted);
+}
+
+.settings-rows dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.settings-divider {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.settings-divider h3 {
+  margin: 0 0 var(--space-6);
+}
+
+.settings-analysis {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.settings-analysis > details {
+  margin-top: auto;
+}
+
+.settings-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.settings-comparison label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.settings-action,
+.settings-divider summary {
+  width: 100%;
+  text-align: center;
+}
+
+.settings-action {
+  margin-top: auto;
+}
+
+.settings-divider summary {
+  display: block;
+  cursor: pointer;
+}
+
+p.settings-divider {
+  margin: 0 0 var(--space-6);
+}
+
+@media (width > 65rem) {
+  .settings-panels {
+    grid-template-rows: minmax(38.75vh, auto) minmax(31.25vh, auto);
+  }
+}
+
+@media (max-width: 65rem) {
+  .settings-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 35rem) {
+  .settings-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
