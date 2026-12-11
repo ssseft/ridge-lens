@@ -1,0 +1,269 @@
+.trail-comparison .analysis-page-heading {
+  margin-bottom: var(--space-2);
+}
+
+.trail-comparison .analysis-page-heading h1 {
+  margin-bottom: var(--space-1);
+  font-size: 2rem;
+  line-height: 1.22;
+}
+
+.trail-comparison .analysis-page-heading .analysis-caption:last-child {
+  margin-bottom: 0;
+  font-size: 1rem;
+}
+
+.comparison-toolbar,
+.comparison-slot header,
+.comparison-slot-actions,
+.comparison-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.comparison-toolbar,
+.comparison-slot header,
+.comparison-note {
+  justify-content: space-between;
+}
+
+.comparison-toolbar {
+  margin-bottom: var(--space-3);
+}
+
+.comparison-toolbar .analysis-switch {
+  margin: 0;
+  gap: var(--space-3);
+}
+
+.comparison-toolbar .analysis-switch button[aria-pressed='false']:not(:hover) {
+  background: var(--color-surface);
+}
+
+.comparison-slots,
+.comparison-grid,
+.comparison-conditions {
+  display: grid;
+  gap: var(--space-3) var(--space-6);
+}
+
+.comparison-slots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.trail-comparison .comparison-slot,
+.trail-comparison .comparison-panel,
+.trail-comparison .comparison-route-empty {
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+.trail-comparison .comparison-route-empty {
+  margin-bottom: var(--space-3);
+}
+
+.comparison-slot h2,
+.comparison-panel h2,
+.comparison-route-empty h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.comparison-slot header {
+  margin-bottom: var(--space-2);
+  color: var(--color-forest-700);
+}
+
+.comparison-remove {
+  padding: 0;
+  border: 0;
+  color: var(--color-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.comparison-grid {
+  grid-template-columns: minmax(0, 1.81fr) minmax(0, 1fr);
+  margin-bottom: var(--space-3);
+}
+
+.comparison-panel > h2 + p {
+  margin-top: 0;
+}
+
+.comparison-table {
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+}
+
+.comparison-table .analysis-reference-table {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison-table .analysis-reference-table :is(th, td) {
+  padding: 0.625rem var(--space-3);
+  white-space: nowrap;
+}
+
+.comparison-table th {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.comparison-table thead th:first-child {
+  border-start-start-radius: var(--radius-control);
+}
+
+.comparison-table thead th:last-child {
+  border-start-end-radius: var(--radius-control);
+}
+
+.comparison-table tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.comparison-bars {
+  display: grid;
+  gap: var(--space-6);
+  margin-block: var(--space-8);
+}
+
+.comparison-bar {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 8rem) minmax(0, 1fr) 4.5rem;
+  align-items: center;
+  gap: var(--space-3);
+  --bar-color: var(--color-forest-700);
+}
+
+.comparison-bar[data-slot='B'] {
+  --bar-color: var(--color-info);
+}
+
+.comparison-bar meter,
+.comparison-track {
+  display: block;
+  width: 100%;
+  height: 1.125rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-canvas);
+}
+
+.comparison-bar meter {
+  appearance: none;
+}
+
+.comparison-bar meter::-webkit-meter-bar {
+  border: 0;
+  border-radius: 1rem;
+  background: var(--color-canvas);
+}
+
+.comparison-bar meter::-webkit-meter-optimum-value {
+  border-radius: 1rem;
+  background: var(--bar-color);
+}
+
+.comparison-bar meter::-moz-meter-bar {
+  border-radius: 1rem;
+  background: var(--bar-color);
+}
+
+.comparison-divider {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.trail-comparison .comparison-conditions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  column-gap: var(--space-3);
+  margin-block: var(--space-4);
+}
+
+.comparison-conditions dt {
+  color: var(--color-muted);
+}
+
+.trail-comparison .comparison-conditions dd {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.comparison-picker summary {
+  margin-block: var(--space-3);
+  color: var(--color-forest-700);
+  cursor: pointer;
+}
+
+.comparison-weather {
+  margin-bottom: var(--space-3);
+}
+
+.trail-comparison .comparison-weather h2 {
+  font-size: 1.375rem;
+}
+
+.comparison-empty-state {
+  display: grid;
+  min-height: 10rem;
+  margin-top: var(--space-4);
+  place-items: center;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: var(--color-canvas);
+  text-align: center;
+}
+
+.comparison-note {
+  padding: var(--space-4);
+}
+
+.comparison-note strong {
+  margin-left: var(--space-3);
+  color: var(--color-ink);
+}
+
+.comparison-note p {
+  margin: var(--space-2) 0 0;
+}
+
+@media (min-width: 100rem) {
+  .comparison-route-empty {
+    min-height: 13.5rem;
+  }
+
+  .comparison-route-grid .comparison-panel {
+    min-height: 25rem;
+  }
+
+  .comparison-route-grid .comparison-panel:nth-child(-n + 2) {
+    min-height: 33.5rem;
+  }
+}
+
+@media (max-width: 65rem) {
+  .comparison-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 37rem) {
+  .comparison-slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .comparison-bar {
+    grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem;
+    gap: var(--space-2);
+  }
+}
