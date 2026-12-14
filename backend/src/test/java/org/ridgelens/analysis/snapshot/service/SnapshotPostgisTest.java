@@ -21,14 +21,20 @@ import org.junit.jupiter.api.Test;
 import org.ridgelens.analysis.snapshot.dto.AnalysisSnapshotRequest;
 import org.ridgelens.analysis.snapshot.repository.AnalysisSnapshotRepository;
 import org.ridgelens.analysis.snapshot.repository.AnalysisSnapshotRepository.SnapshotInput;
+import org.ridgelens.global.error.ApiException;
 import org.ridgelens.mountain.repository.MountainRepository;
 import org.ridgelens.mountain.service.MountainService;
+import org.ridgelens.route.RouteService;
+import org.ridgelens.route.RouteService.Draft;
+import org.ridgelens.route.RouteService.Member;
+import org.ridgelens.route.RouteService.Review;
 import org.ridgelens.weather.repository.WeatherRepository;
 import org.ridgelens.weather.service.WeatherService;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -369,7 +375,51 @@ class SnapshotPostgisTest {
       db.update(
           "INSERT INTO mountain_analysis_metric_segments VALUES(?,?,?,1,'{}')", set, id, segment);
       db.update("UPDATE mountain_analysis_metric_sets SET status='READY' WHERE id=?", set);
+      migration.target("17").load().migrate();
+      migration.target("18").load().migrate();
+      UUID group =
+          db.queryForObject(
+              """
+          INSERT INTO trail_route_groups(mountain_id,topology_version,start_node,end_node,access_condition,label)
+          SELECT mountain_id,'legacy',ST_AsHEXEWKB(ST_StartPoint(geom)),ST_AsHEXEWKB(ST_EndPoint(geom)),
+                 'fixture','fixture' FROM trail_segments WHERE id=? RETURNING id
+          """,
+              UUID.class,
+              segment);
+      UUID route =
+          db.queryForObject(
+              """
+          INSERT INTO trail_routes(group_id,name,route_version,source_refs,status,created_by,reviewed_by,reviewed_at)
+          VALUES(?,'fixture',1,'fixture','VERIFIED','admin','admin',?) RETURNING id
+          """,
+              UUID.class,
+              group,
+              NOW);
+      db.update(
+          """
+          INSERT INTO trail_route_segments
+          SELECT ?,1,id,'FORWARD',source_version,geom,length_m FROM trail_segments WHERE id=?
+          """,
+          route,
+          segment);
+      String memberBefore =
+          db.queryForObject(
+              "SELECT to_jsonb(s)::text FROM trail_route_segments s WHERE route_id=?",
+              String.class,
+              route);
       latest.migrate();
+      latest.validate();
+      assertEquals(
+          memberBefore,
+          db.queryForObject(
+              "SELECT to_jsonb(s)::text FROM trail_route_segments s WHERE route_id=?",
+              String.class,
+              route));
+      assertThrows(
+          DataAccessException.class,
+          () ->
+              db.update(
+                  "UPDATE trail_route_segments SET length_m=length_m+1 WHERE route_id=?", route));
       assertTrue(
           db.queryForObject(
               "SELECT segments_sealed FROM mountain_analysis_snapshots WHERE id=?",
@@ -388,6 +438,280 @@ class SnapshotPostgisTest {
 
   private static AnalysisSnapshotRequest request() {
     return new AnalysisSnapshotRequest(DATE, null, null, null, null, NOW.minusHours(1), null);
+  }
+
+  @Test
+  void routeReviewRequiresExactOrderedWholeSegments() {
+    var routes = new RouteService(jdbc, JsonMapper.builder().build());
+    String m = mountain();
+    assertTrue(routes.list(m).groups().isEmpty());
+    for (int[] edge : new int[][] {{0, 100}, {100, 300}, {300, 350}, {101, 300}, {0, 300}}) {
+      jdbc.update(
+          """
+        INSERT INTO trail_segments(mountain_id,source_dataset,source_version,source_mountain_code,source_id,geom)
+        SELECT ?,'fixture','v1','fixture',?,ST_MakeLine(
+        ST_Project(p,?,0)::geometry,ST_Project(p,?,0)::geometry)
+        FROM (SELECT ST_SetSRID(ST_Point(127,37),4326)::geography p) origin
+        """,
+          m,
+          UUID.randomUUID().toString(),
+          edge[0],
+          edge[1]);
+    }
+    jdbc.update(
+        """
+        UPDATE trail_segments SET geom=ST_AddPoint(geom,ST_SetSRID(ST_Point(127.001,37.001),4326),1)
+        WHERE id=(SELECT max(id) FROM trail_segments WHERE mountain_id=?)
+        """,
+        m);
+    var network = routes.list(m);
+    var v = network.topologyVersion();
+    var e = network.endpoints();
+    String a = e.get(0).startNode(), b = e.get(0).endNode(), c = e.get(1).endNode();
+    var ab = new Member(1, e.get(0).segmentId(), "FORWARD");
+    var bc = new Member(2, e.get(1).segmentId(), "FORWARD");
+    var dc = new Member(3, e.get(2).segmentId(), "REVERSE");
+    var ba = new Member(1, ab.segmentId(), "REVERSE");
+    for (var path :
+        List.of(
+            List.of(ab, bc, dc),
+            List.of(ab, new Member(2, e.get(3).segmentId(), "FORWARD")),
+            List.of(ab, new Member(3, bc.segmentId(), "FORWARD")),
+            List.of(ab, ab),
+            List.of(ba, bc),
+            List.of(ab, new Member(2, Long.toString(trail(mountain(), 1)), "FORWARD")))) {
+      var bad = new Draft(v, null, "fixture", "open", a, c, "test", 1, "fixture", path);
+      assertThrows(ApiException.class, () -> tx.execute(s -> routes.register(m, bad, "admin")));
+    }
+    assertTrue(routes.list(m).groups().isEmpty());
+    var draft = new Draft(v, null, "fixture", "open", a, c, "test", 1, "fixture", List.of(ab, bc));
+    var id = tx.execute(s -> routes.register(m, draft, "admin"));
+    var group = routes.list(m).groups().get(0);
+    assertEquals("NO_VERIFIED_ROUTES", group.path("comparisonStatus").asString());
+    assertEquals(300, group.at("/routes/0/lengthM").asDouble(), 1e-6);
+    var gid = UUID.fromString(group.path("groupId").asString());
+    assertThrows(
+        ApiException.class,
+        () ->
+            tx.execute(
+                s ->
+                    routes.register(
+                        m,
+                        new Draft(v, gid, null, "open", b, a, "other", 1, "fixture", List.of(ba)),
+                        "admin")));
+    assertThrows(
+        ApiException.class,
+        () ->
+            tx.executeWithoutResult(
+                s -> routes.verify(m, id, new Review(v, false, true), "admin")));
+    tx.executeWithoutResult(s -> routes.verify(m, id, new Review(v, true, true), "admin"));
+    assertEquals(
+        "INSUFFICIENT_ROUTES", routes.list(m).groups().get(0).path("comparisonStatus").asString());
+    var direct =
+        new Draft(
+            v,
+            gid,
+            null,
+            "open",
+            a,
+            c,
+            "direct",
+            1,
+            "fixture",
+            List.of(new Member(1, e.get(4).segmentId(), "FORWARD")));
+    var other = tx.execute(s -> routes.register(m, direct, "admin"));
+    var review = new Review(v, true, false);
+    tx.executeWithoutResult(s -> routes.verify(m, other, review, "admin"));
+    assertEquals("COMPARABLE", routes.list(m).groups().get(0).path("comparisonStatus").asString());
+    var duplicate = new Draft(v, gid, null, "open", a, c, "copy", 1, "fixture", direct.members());
+    var copy = tx.execute(s -> routes.register(m, duplicate, "admin"));
+    assertThrows(
+        ApiException.class,
+        () -> tx.executeWithoutResult(s -> routes.verify(m, copy, review, "admin")));
+    var revised = new Draft(v, gid, null, "open", a, c, "direct", 2, "fixture", direct.members());
+    var next = tx.execute(s -> routes.register(m, revised, "admin"));
+    tx.executeWithoutResult(s -> routes.verify(m, next, review, "admin"));
+    var updated = routes.list(m).groups().get(0);
+    assertEquals("RETIRED", updated.at("/routes/1/status").asString());
+    assertEquals("VERIFIED", updated.at("/routes/2/status").asString());
+    var reverse = new Draft(v, null, "reverse", "open", b, a, "reverse", 1, "fixture", List.of(ba));
+    tx.execute(s -> routes.register(m, reverse, "admin"));
+    trail(m, 2);
+    assertThrows(ApiException.class, () -> tx.execute(s -> routes.register(m, draft, "admin")));
+    for (var stale : routes.list(m).groups()) {
+      assertEquals("STALE", stale.at("/routes/0/status").asString());
+      assertEquals("NO_VERIFIED_ROUTES", stale.path("comparisonStatus").asString());
+      assertFalse(stale.path("isDefault").asBoolean());
+    }
+  }
+
+  @Test
+  void databaseFreezesReviewedRoutesAndTheirComparisonContext() throws Exception {
+    var routes = new RouteService(jdbc, JsonMapper.builder().build());
+    String m = mountain();
+    trail(m, 1);
+    trail(m, 2);
+    var catalog = routes.list(m);
+    var e = catalog.endpoints().get(0);
+    var spare = catalog.endpoints().get(1);
+    var version = catalog.topologyVersion();
+    var member = new Member(1, e.segmentId(), "FORWARD");
+    var draft =
+        new Draft(
+            version,
+            null,
+            "fixture",
+            "open",
+            e.startNode(),
+            e.endNode(),
+            "fixture",
+            1,
+            "fixture",
+            List.of(member));
+    var id = tx.execute(s -> routes.register(m, draft, "admin"));
+    var group = UUID.fromString(routes.list(m).groups().get(0).path("groupId").asString());
+    String addMember =
+        """
+        INSERT INTO trail_route_segments SELECT ?,?,id,'FORWARD',source_version,geom,length_m
+        FROM trail_segments WHERE id::text=?
+        """;
+    assertEquals(1, jdbc.update("UPDATE trail_route_segments SET seq=2 WHERE route_id=?", id));
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            jdbc.update(
+                """
+        UPDATE trail_routes SET status='VERIFIED',reviewed_by='admin',reviewed_at=now() WHERE id=?
+        """,
+                id));
+    assertEquals(1, jdbc.update("DELETE FROM trail_route_segments WHERE route_id=?", id));
+    assertEquals(1, jdbc.update(addMember, id, 1, e.segmentId()));
+    var repeatable =
+        new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    repeatable.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    var snapshotRead = new CountDownLatch(1);
+    var draftEdited = new CountDownLatch(1);
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var concurrentReview =
+          executor.submit(
+              () ->
+                  assertThrows(
+                      ApiException.class,
+                      () ->
+                          repeatable.executeWithoutResult(
+                              s -> {
+                                routes.list(m);
+                                snapshotRead.countDown();
+                                try {
+                                  assertTrue(draftEdited.await(10, TimeUnit.SECONDS));
+                                } catch (InterruptedException ex) {
+                                  Thread.currentThread().interrupt();
+                                  throw new AssertionError(ex);
+                                }
+                                routes.verify(m, id, new Review(version, true, true), "admin");
+                              })));
+      assertTrue(snapshotRead.await(10, TimeUnit.SECONDS));
+      assertEquals(1, jdbc.update("UPDATE trail_route_segments SET seq=2 WHERE route_id=?", id));
+      draftEdited.countDown();
+      assertEquals(409, concurrentReview.get(20, TimeUnit.SECONDS).getStatusCode().value());
+    } finally {
+      draftEdited.countDown();
+      executor.shutdownNow();
+    }
+    assertFalse(routes.list(m).groups().get(0).path("isDefault").asBoolean());
+    assertEquals(
+        "DRAFT",
+        jdbc.queryForObject("SELECT status FROM trail_routes WHERE id=?", String.class, id));
+    assertEquals(1, jdbc.update("UPDATE trail_route_segments SET seq=1 WHERE route_id=?", id));
+    tx.executeWithoutResult(s -> routes.verify(m, id, new Review(version, true, true), "admin"));
+    var next =
+        tx.execute(
+            s ->
+                routes.register(
+                    m,
+                    new Draft(
+                        version,
+                        group,
+                        null,
+                        "open",
+                        e.startNode(),
+                        e.endNode(),
+                        "fixture",
+                        2,
+                        "fixture",
+                        List.of(member)),
+                    "admin"));
+    assertThrows(DataAccessException.class, () -> jdbc.update(addMember, id, 2, spare.segmentId()));
+    assertThrows(
+        DataAccessException.class,
+        () -> jdbc.update("UPDATE trail_route_segments SET route_id=? WHERE route_id=?", next, id));
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            jdbc.update(
+                "UPDATE trail_route_segments SET route_id=?,seq=2 WHERE route_id=?", id, next));
+    for (String sql :
+        List.of(
+            "UPDATE trail_route_segments SET length_m=length_m+1 WHERE route_id=?",
+            "UPDATE trail_route_segments SET seq=2 WHERE route_id=?",
+            "UPDATE trail_route_segments SET direction='REVERSE' WHERE route_id=?",
+            "UPDATE trail_route_segments SET source_version='v2' WHERE route_id=?",
+            "UPDATE trail_route_segments SET geom=ST_Reverse(geom) WHERE route_id=?",
+            "DELETE FROM trail_route_segments WHERE route_id=?",
+            "UPDATE trail_routes SET status='DRAFT' WHERE id=?",
+            "UPDATE trail_routes SET route_version=3 WHERE id=?",
+            "UPDATE trail_routes SET source_refs='changed' WHERE id=?",
+            "UPDATE trail_routes SET status='RETIRED',name='changed' WHERE id=?",
+            "DELETE FROM trail_routes WHERE id=?")) {
+      var failure = assertThrows(DataAccessException.class, () -> jdbc.update(sql, id), sql);
+      assertTrue(failure.getMostSpecificCause().getMessage().contains("route"), sql);
+    }
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            jdbc.update(
+                "UPDATE trail_route_groups SET access_condition='changed' WHERE id=?", group));
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            jdbc.update(
+                "UPDATE trail_route_groups SET topology_version='changed' WHERE id=?", group));
+    assertThrows(DataAccessException.class, () -> jdbc.execute("TRUNCATE trail_route_segments"));
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            tx.executeWithoutResult(
+                s -> {
+                  jdbc.execute("CREATE TEMP TABLE trail_routes(id uuid PRIMARY KEY,status text)");
+                  jdbc.update("INSERT INTO pg_temp.trail_routes VALUES(?,'DRAFT')", id);
+                  jdbc.update(
+                      "UPDATE "
+                          + SCHEMA
+                          + ".trail_route_segments SET length_m=length_m+1 WHERE route_id=?",
+                      id);
+                }));
+    String members =
+        jdbc.queryForObject(
+            "SELECT to_jsonb(s)::text FROM trail_route_segments s WHERE route_id=?",
+            String.class,
+            id);
+    tx.executeWithoutResult(s -> routes.verify(m, next, new Review(version, true, false), "admin"));
+    assertEquals(
+        "RETIRED",
+        jdbc.queryForObject("SELECT status FROM trail_routes WHERE id=?", String.class, id));
+    assertThrows(
+        DataAccessException.class,
+        () -> jdbc.update("DELETE FROM trail_route_segments WHERE route_id=?", id));
+    assertThrows(
+        DataAccessException.class,
+        () -> jdbc.update("UPDATE trail_routes SET status='VERIFIED' WHERE id=?", id));
+    assertEquals(
+        members,
+        jdbc.queryForObject(
+            "SELECT to_jsonb(s)::text FROM trail_route_segments s WHERE route_id=?",
+            String.class,
+            id));
   }
 
   private static String mountain() {
