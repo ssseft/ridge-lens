@@ -15,10 +15,12 @@ import { useSunlight } from '../features/sunlight/sunlight';
 import { TrailMap } from '../features/map/TrailMap';
 import { type Trail, useTrails } from '../features/trail/trails';
 import { AnalysisDashboard } from '../features/analysis/AnalysisDashboard';
+import { RouteCandidateCards } from '../features/analysis/RouteCandidates';
 import {
   useSnapshotAnalysis,
   type RankingCardKind,
 } from '../features/analysis/snapshotAnalysis';
+import { useRouteAnalysis } from '../features/analysis/routeAnalysis';
 
 import { AnalysisResults } from '../pages/analysis/AnalysisResults';
 import { TrailAnalysisPage } from '../pages/analysis/TrailAnalysisPage';
@@ -94,6 +96,7 @@ export function App() {
   const [selectedTrailId, setSelectedTrailId] = useState<string>();
   const [referenceId, setReferenceId] = useState<string>();
   const [comparisonTrailId, setComparisonTrailId] = useState<string>();
+  const [compareRouteIds, setCompareRouteIds] = useState<string[]>([]);
   const selectTrail = useCallback((id: string | undefined) => {
     setSelectedTrailId(id);
     setComparisonTrailId(id);
@@ -187,6 +190,24 @@ export function App() {
   );
   const readyAnalysis =
     analysis.state.status === 'ready' ? analysis.state : undefined;
+  const routeAnalysis = useRouteAnalysis({
+    api: admin.api,
+    enabled: Boolean(admin.session) && (view === 'map' || view === 'routes'),
+    mountainId: selection?.id,
+    snapshotId: readyAnalysis?.snapshot.snapshotId,
+  });
+  const selectedRouteDetail =
+    routeAnalysis.detail.status === 'ready'
+      ? routeAnalysis.detail.data
+      : undefined;
+  const selectRoute = routeAnalysis.selectRoute;
+  const openRouteDetail = useCallback(
+    (routeId: string | undefined) => {
+      selectRoute(routeId);
+      if (routeId) setView('routes');
+    },
+    [selectRoute],
+  );
   const analysisReady = readyAnalysis !== undefined;
   const pinnedAssetId = readyAnalysis?.snapshot.sourceRefs.ndvi?.assetId;
   const mapAsset = readyAnalysis
@@ -302,6 +323,7 @@ export function App() {
                 value={selection?.id ?? ''}
                 onChange={(event) => {
                   setSelection({ id: event.target.value });
+                  setCompareRouteIds([]);
                   selectTrail(undefined);
                   setReferenceId(undefined);
                   setSeason(undefined);
@@ -631,6 +653,10 @@ export function App() {
           rankingStatus={
             snapshotGeometryMatches ? activeRanking?.status : undefined
           }
+          routeMembers={selectedRouteDetail?.members}
+          routeName={selectedRouteDetail?.route.name}
+          selectedRouteId={routeAnalysis.selectedRouteId}
+          onSelectRoute={openRouteDetail}
           onSelect={selectTrail}
         />
         <aside className="analysis-panel" aria-label="산별 분석 결과">
@@ -663,6 +689,15 @@ export function App() {
             >
               등산로 구간 및 경로 비교
             </button>
+            {readyAnalysis && (
+              <RouteCandidateCards
+                listing={routeAnalysis.listing}
+                selectedRouteId={routeAnalysis.selectedRouteId}
+                recoveryNotice={routeAnalysis.recoveryNotice}
+                onReload={routeAnalysis.reload}
+                onSelect={openRouteDetail}
+              />
+            )}
           </div>
           <section
             className="dashboard-data dashboard-evidence"
@@ -883,6 +918,14 @@ export function App() {
           onShowTrail={(trail, target) => {
             setSelectedTrailId(trail.id);
             setView(target);
+          }}
+          routeAnalysis={routeAnalysis}
+          compareRouteIds={compareRouteIds}
+          onCompareRoutesChange={setCompareRouteIds}
+          onShowRouteOnMap={(routeId) => {
+            if (routeAnalysis.selectedRouteId !== routeId)
+              routeAnalysis.selectRoute(routeId);
+            setView('map');
           }}
         />
       )}

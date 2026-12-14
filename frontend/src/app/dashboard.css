@@ -190,6 +190,9 @@
   color: var(--color-muted);
   font-size: 0.875rem;
 }
+.analysis-panel .route-candidate-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
 .analysis-card {
   margin-top: 1rem;
   padding: 1rem;

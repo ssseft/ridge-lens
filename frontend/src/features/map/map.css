@@ -23,6 +23,21 @@
 .map-legend {
   width: 16rem;
 }
+.route-map-hint {
+  position: absolute;
+  z-index: 1;
+  right: var(--space-8);
+  bottom: var(--space-4);
+  max-width: min(28rem, calc(100% - 2 * var(--space-8)));
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-size: var(--font-caption);
+  pointer-events: none;
+}
 .map-legend strong,
 .map-legend-caption {
   display: block;

@@ -12,7 +12,9 @@ import {
 } from '../../features/raster/rasterAssets';
 import type { SunlightWindow } from '../../features/sunlight/sunlight';
 import type { Trail } from '../../features/trail/trails';
+import type { RouteAnalysisController } from '../../features/analysis/routeAnalysis';
 import { AnalysisPage } from './AnalysisPage';
+import { RouteComparison as RouteComparisonPanel } from './RouteComparison';
 import './trail-comparison.css';
 
 const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
@@ -21,15 +23,6 @@ const percent = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
   style: 'percent',
 });
-const routeMetrics = [
-  '종합 점수',
-  '거리 / 예상 소요',
-  '길이 가중 NDVI',
-  '잠재 일조 노출 비율',
-  '평균 경사',
-  '분석 자료 품질',
-];
-
 type Conditions = {
   mountainName: string;
   hikeTime: string;
@@ -38,6 +31,10 @@ type Conditions = {
   view: 'segments' | 'routes';
   onModeChange: (mode: 'segments' | 'routes') => void;
   onBack: () => void;
+  routeAnalysis: RouteAnalysisController;
+  compareRouteIds: string[];
+  onCompareRoutesChange: (ids: string[]) => void;
+  onShowRouteOnMap: (routeId: string) => void;
 };
 
 type Selection = {
@@ -60,6 +57,10 @@ export function TrailComparisonPage({
   asset,
   onModeChange,
   onBack,
+  routeAnalysis,
+  compareRouteIds,
+  onCompareRoutesChange,
+  onShowRouteOnMap,
   ...selection
 }: Conditions & Selection) {
   const picker = useRef<HTMLDetailsElement>(null);
@@ -112,11 +113,11 @@ export function TrailComparisonPage({
           onBack={onBack}
         />
       ) : (
-        <RouteComparison
-          mountainName={mountainName}
-          hikeTime={hikeTime}
-          onBack={onBack}
-          onSegments={() => onModeChange('segments')}
+        <RouteComparisonPanel
+          analysis={routeAnalysis}
+          compareRouteIds={compareRouteIds}
+          onCompareChange={onCompareRoutesChange}
+          onShowMap={onShowRouteOnMap}
         />
       )}
 
@@ -425,31 +426,16 @@ function SegmentComparison({
 function ComparisonConditions({
   mountainName,
   hikeTime,
-  route = false,
 }: {
   mountainName: string;
   hikeTime: string;
-  route?: boolean;
 }) {
   return (
     <dl className="comparison-conditions">
-      {route ? (
-        <>
-          <div>
-            <dt>출발 지점</dt>
-            <dd>자료 없음</dd>
-          </div>
-          <div>
-            <dt>도착 지점</dt>
-            <dd>자료 없음</dd>
-          </div>
-        </>
-      ) : (
-        <div>
-          <dt>대상 산</dt>
-          <dd>{mountainName}</dd>
-        </div>
-      )}
+      <div>
+        <dt>대상 산</dt>
+        <dd>{mountainName}</dd>
+      </div>
       <div>
         <dt>출발 시각 (한국시간)</dt>
         <dd>{hikeTime ? hikeTime.slice(11, 16) : '선택 필요'}</dd>
@@ -459,76 +445,5 @@ function ComparisonConditions({
         <dd>{hikeTime ? hikeTime.slice(0, 10) : '선택 필요'}</dd>
       </div>
     </dl>
-  );
-}
-
-function RouteComparison({
-  mountainName,
-  hikeTime,
-  onBack,
-  onSegments,
-}: Pick<Conditions, 'mountainName' | 'hikeTime' | 'onBack'> & {
-  onSegments: () => void;
-}) {
-  return (
-    <>
-      <section
-        className="analysis-card comparison-route-empty"
-        aria-label="경로 비교 데이터 상태"
-      >
-        <span className="badge">미산출</span>
-        <h2>연결 경로 자료가 제공되지 않습니다.</h2>
-        <p>{mountainName}의 출발·도착 지점과 경로별 분석 결과가 필요합니다.</p>
-        <button type="button" className="button" onClick={onSegments}>
-          구간 비교로 이동
-        </button>
-      </section>
-      <div className="comparison-grid comparison-route-grid">
-        <section className="analysis-card comparison-panel">
-          <h2>경로별 환경 지표 비교</h2>
-          <p>같은 출발·도착 지점과 산행 시간대의 경로를 비교합니다.</p>
-          <div className="comparison-table">
-            <table className="analysis-reference-table">
-              <thead>
-                <tr>
-                  <th scope="col">비교 항목</th>
-                  <th scope="col">분석 상태</th>
-                </tr>
-              </thead>
-              <tbody>
-                {routeMetrics.map((metric) => (
-                  <tr key={metric}>
-                    <th scope="row">{metric}</th>
-                    <td>미산출</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section className="analysis-card comparison-panel">
-          <h2>잠재 일조 노출 비교</h2>
-          <p>경로별 이동 시간과 구간 일조 집계가 필요합니다.</p>
-          <div className="comparison-empty-state">일조 노출 비교 미산출</div>
-        </section>
-        <section className="analysis-card comparison-panel">
-          <h2>경로 비교 기준</h2>
-          <ComparisonConditions
-            mountainName={mountainName}
-            hikeTime={hikeTime}
-            route
-          />
-          <button type="button" className="button" onClick={onBack}>
-            지도에서 자료 확인
-          </button>
-        </section>
-        <section className="analysis-card comparison-panel">
-          <h2>연결 경로의 구성</h2>
-          <div className="comparison-empty-state">
-            표시할 경로 형상이 없습니다.
-          </div>
-        </section>
-      </div>
-    </>
   );
 }
