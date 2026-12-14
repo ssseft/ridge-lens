@@ -210,7 +210,8 @@ public class AnalysisSnapshotRepository {
           n.mean_status,n.quality_mask_status,a.observed_on,
           sn.source_refs->'ndvi' AS ndvi_source,
           sun.mean_sun_minutes,sun.coverage,sun.window_start,sun.window_end,sun.window_minutes,
-          sn.source_refs->'sunlight' AS sunlight_source
+          sn.source_refs->'sunlight' AS sunlight_source,
+          route_sun.slots AS route_sunlight_slots
         FROM snapshot sn
         JOIN mountain_analysis_segments ms ON ms.snapshot_id=sn.id
         LEFT JOIN segment_ndvi_stats n ON n.segment_id=ms.segment_id
@@ -229,6 +230,23 @@ public class AnalysisSnapshotRepository {
             AND jsonb_array_length(COALESCE(sn.source_refs->'sunlight'->'slots','[]'::jsonb))=1
           ORDER BY x.window_start LIMIT 1
         ) sun ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'from',x.window_start,'to',x.window_end,'analysisId',x.analysis_id,
+            'terrainVersion',x.terrain_version,'meanMinutes',x.mean_sun_minutes)
+            ORDER BY x.window_start)::text AS slots
+          FROM jsonb_array_elements(COALESCE(sn.source_refs->'sunlight'->'slots','[]'::jsonb)) slot
+          JOIN segment_sunlight x ON x.analysis_id=slot->>'analysisId'
+            AND x.segment_id=ms.segment_id AND x.trail_signature=ms.geometry_signature
+            AND x.terrain_version=slot->>'terrainVersion'
+            AND x.window_start=(slot->>'from')::timestamptz
+            AND x.window_end=(slot->>'to')::timestamptz
+          JOIN active_segment_sunlight p ON p.mountain_id=sn.mountain_id
+            AND p.analysis_id=x.analysis_id AND p.window_start=x.window_start AND p.window_end=x.window_end
+          WHERE slot->>'status'='AVAILABLE' AND x.coverage=1
+            AND x.window_end=x.window_start + interval '1 hour'
+            AND x.mean_sun_minutes BETWEEN 0 AND 60
+        ) route_sun ON true
         ORDER BY ms.segment_id LIMIT ? OFFSET ?
         """,
         snapshotId,
@@ -272,6 +290,8 @@ public class AnalysisSnapshotRepository {
           statement.setObject(2, snapshotId);
           statement.setString(3, row.get("segment_id").toString());
           statement.setDouble(4, ((Number) row.get("length_m")).doubleValue());
+          if (row.get("route_sunlight_slots") instanceof String slots)
+            row.put("route_sunlight_slots", json.readTree(slots));
           statement.setString(5, json.writeValueAsString(row));
         });
     Long storedCount =

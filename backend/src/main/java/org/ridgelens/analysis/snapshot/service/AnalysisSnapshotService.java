@@ -609,7 +609,7 @@ public class AnalysisSnapshotService {
     return new Window(request.simulationDate(), start, end);
   }
 
-  private static String trailVersion(List<TrailRef> trails) {
+  static String trailVersion(List<TrailRef> trails) {
     StringBuilder value = new StringBuilder();
     for (TrailRef trail : trails) {
       value
@@ -625,7 +625,7 @@ public class AnalysisSnapshotService {
     return digest(value.toString());
   }
 
-  private static String digest(String value) {
+  static String digest(String value) {
     try {
       return HexFormat.of()
           .formatHex(

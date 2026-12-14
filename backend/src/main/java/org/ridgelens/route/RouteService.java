@@ -41,7 +41,7 @@ public class RouteService {
 
   public record Catalog(String topologyVersion, List<Endpoint> endpoints, List<JsonNode> groups) {}
 
-  private String topology(String mountain) {
+  public String topology(String mountain) {
     var versions =
         db.queryForList(
             """

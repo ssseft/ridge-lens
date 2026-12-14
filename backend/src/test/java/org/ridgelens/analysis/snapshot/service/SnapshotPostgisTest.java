@@ -714,6 +714,256 @@ class SnapshotPostgisTest {
             id));
   }
 
+  @Test
+  void comparesVerifiedRoutesUsingOnlyFrozenNdviAndPublishedSlots() {
+    var json = JsonMapper.builder().build();
+    var routes = new RouteService(jdbc, json);
+    var analysis = new RouteAnalysisService(jdbc, json, repository, routes);
+    String m = mountain();
+    jdbc.update(
+        """
+        WITH origin AS (SELECT ST_SetSRID(ST_Point(127,37),4326)::geography p),
+        nodes AS (SELECT p::geometry a,ST_Project(p,1000,0)::geometry b,
+          ST_Project(p,3000,0)::geometry c,ST_Project(p,1100,0.1)::geometry d FROM origin)
+        INSERT INTO trail_segments(mountain_id,source_dataset,source_version,source_mountain_code,source_id,geom)
+        SELECT ?,'fixture','v1','fixture',s.name,s.geom FROM nodes
+        CROSS JOIN LATERAL (VALUES ('A',ST_MakeLine(a,b)),('B',ST_MakeLine(b,c)),
+          ('C',ST_MakeLine(ARRAY[a,d,c]))) s(name,geom) ORDER BY s.name
+        """,
+        m);
+    var network = routes.list(m);
+    var a = network.endpoints().get(0);
+    var b = network.endpoints().get(1);
+    var c = network.endpoints().get(2);
+    var topology = network.topologyVersion();
+    var first =
+        new Draft(
+            topology,
+            null,
+            "fixture",
+            "open",
+            a.startNode(),
+            b.endNode(),
+            "A",
+            1,
+            "fixture",
+            List.of(
+                new Member(1, a.segmentId(), "FORWARD"), new Member(2, b.segmentId(), "FORWARD")));
+    UUID main = tx.execute(s -> routes.register(m, first, "admin"));
+    UUID group = UUID.fromString(routes.list(m).groups().get(0).path("groupId").asText());
+    UUID alternative =
+        tx.execute(
+            s ->
+                routes.register(
+                    m,
+                    new Draft(
+                        topology,
+                        group,
+                        null,
+                        "open",
+                        a.startNode(),
+                        b.endNode(),
+                        "B",
+                        1,
+                        "fixture",
+                        List.of(new Member(1, c.segmentId(), "FORWARD"))),
+                    "admin"));
+    tx.executeWithoutResult(s -> routes.verify(m, main, new Review(topology, true, true), "admin"));
+    var departure = OffsetDateTime.parse("2025-01-15T09:50:00+09:00");
+    var start = departure.withMinute(0);
+    var end = start.plusHours(2);
+    var params = new RouteAnalysisService.Conditions(null, departure, 3d, null);
+    UUID asset = UUID.randomUUID();
+    jdbc.update(
+        """
+        INSERT INTO raster_assets(asset_id,dataset_key,version,tile_key,observed_on,source_crs,
+          pixel_size_x,pixel_size_y,footprint,storage_key,sha256,quality_status)
+        VALUES(?,'NDVI',?,'fixture',?,'EPSG:4326',1,1,ST_MakeEnvelope(126,36,128,38,4326),?,repeat('a',64),'APPLIED')
+        """,
+        asset,
+        asset.toString(),
+        DATE,
+        asset.toString());
+    long ai = Long.parseLong(a.segmentId()),
+        bi = Long.parseLong(b.segmentId()),
+        ci = Long.parseLong(c.segmentId());
+    ndvi(asset, ai, .2);
+    ndvi(asset, bi, .8);
+    ndvi(asset, ci, .4);
+    var slots = new java.util.ArrayList<Map<String, Object>>();
+    for (int h = 0; h < 2; h++) {
+      var from = start.plusHours(h);
+      var to = from.plusHours(1);
+      slots.add(
+          Map.of(
+              "from",
+              from.toString(),
+              "to",
+              to.toString(),
+              "status",
+              "AVAILABLE",
+              "analysisId",
+              "fixture",
+              "terrainVersion",
+              "fixture-terrain"));
+      jdbc.update("INSERT INTO active_segment_sunlight VALUES(?,?,?,'fixture')", m, from, to);
+      jdbc.update(
+          """
+          INSERT INTO segment_sunlight(analysis_id,segment_id,window_start,window_end,mean_sun_minutes,
+                                      coverage,terrain_version,trail_signature)
+          SELECT 'fixture',id,?,?,CASE source_id WHEN 'A' THEN CAST(? AS integer)
+          WHEN 'B' THEN 30 ELSE 12 END,1,'fixture-terrain',md5(source_version||ST_AsEWKB(geom)::text)
+          FROM trail_segments WHERE mountain_id=?
+          """,
+          from,
+          to,
+          h == 0 ? 12 : 36,
+          m);
+    }
+    var refs =
+        Map.of(
+            "trails",
+            Map.of("segmentCount", 3),
+            "sunlight",
+            Map.of("slots", slots),
+            "ndvi",
+            Map.of("assetId", asset, "algorithmVersion", "fixture", "configHash", "a".repeat(64)));
+    var signature = AnalysisSnapshotService.trailVersion(repository.trails(m));
+    java.util.function.Function<String, UUID> snapshot =
+        version ->
+            tx.execute(
+                s ->
+                    repository.store(
+                        new SnapshotInput(
+                            m,
+                            DATE,
+                            NOW,
+                            "winter",
+                            2025,
+                            DATE,
+                            start,
+                            end,
+                            UUID.randomUUID().toString(),
+                            version,
+                            json.writeValueAsString(refs),
+                            "PARTIAL",
+                            NOW)));
+    UUID id = snapshot.apply(signature);
+    assertEquals("INSUFFICIENT_ROUTES", analysis.list(id, params, null, null).status());
+    assertNull(analysis.detail(id, params, main, 1).route().ndvi().mean());
+    tx.executeWithoutResult(
+        s -> routes.verify(m, alternative, new Review(topology, true, false), "admin"));
+    aggregate(id);
+    var listing = analysis.list(id, params, null, null);
+    assertEquals("COMPARABLE", listing.status());
+    var frozen =
+        new RouteAnalysisService.Conditions(group, departure, 3d, listing.context().contextId());
+    var detail = analysis.detail(id, frozen, main, 1);
+    var result = detail.route();
+    assertEquals(3000, result.distanceM(), 1e-6);
+    assertEquals(.6, result.ndvi().mean(), 1e-9);
+    assertEquals(1, result.ndvi().validLengthRatio());
+    assertEquals(60, result.movementMinutes(), 1e-8);
+    assertEquals(28, result.sunlight().exposureMinutes(), 1e-8);
+    assertEquals(28d / 60, result.sunlight().exposureRatio(), 1e-9);
+    assertEquals("REFERENCE_ONLY", result.sunlight().status());
+    assertEquals(b.segmentId(), detail.members().at("/features/1/properties/segmentId").asText());
+    assertEquals(
+        2, listing.cards().get(RouteAnalysisService.Card.HIGH_SOLAR_ROUTE).eligibleCount());
+    assertEquals(
+        main,
+        listing.cards().get(RouteAnalysisService.Card.HIGH_SOLAR_ROUTE).topCandidate().routeId());
+    assertEquals(
+        alternative,
+        listing.cards().get(RouteAnalysisService.Card.LOW_SOLAR_ROUTE).topCandidate().routeId());
+    assertEquals(
+        main,
+        listing.cards().get(RouteAnalysisService.Card.VEGETATION_ROUTE).topCandidate().routeId());
+    assertEquals(
+        409,
+        assertThrows(ApiException.class, () -> analysis.detail(id, frozen, main, 2))
+            .getStatusCode()
+            .value());
+    assertThrows(
+        ApiException.class,
+        () ->
+            analysis.detail(
+                id,
+                new RouteAnalysisService.Conditions(
+                    group, departure, 4d, listing.context().contextId()),
+                main,
+                1));
+    var noSpeed =
+        analysis
+            .detail(id, new RouteAnalysisService.Conditions(group, departure, null, null), main, 1)
+            .route();
+    assertNull(noSpeed.movementMinutes());
+    assertNull(noSpeed.sunlight().exposureMinutes());
+    assertEquals(.6, noSpeed.ndvi().mean(), 1e-9);
+    assertEquals(
+        "SNAPSHOT_TRAIL_MISMATCH",
+        analysis.list(snapshot.apply("a".repeat(64)), params, null, null).status());
+
+    jdbc.update(
+        """
+        UPDATE segment_ndvi_stats SET quality_mask_status='unknown',mean_status='unverified'
+        WHERE asset_id=? AND segment_id=?
+        """,
+        asset,
+        bi);
+    jdbc.update(
+        "UPDATE segment_sunlight SET coverage=.5 WHERE segment_id=? AND window_start=?",
+        ai,
+        start.plusHours(1));
+    UUID partial = snapshot.apply(signature);
+    aggregate(partial);
+    var missing = analysis.detail(partial, params, main, null).route();
+    assertEquals(.2, missing.ndvi().mean(), 1e-9);
+    assertEquals(1d / 3, missing.ndvi().validLengthRatio(), 1e-9);
+    assertEquals(2000, missing.ndvi().unknownQualityLengthM(), 1e-6);
+    assertEquals("REFERENCE_ONLY", missing.ndvi().status());
+    assertNull(missing.sunlight().exposureMinutes());
+    assertEquals(50, missing.sunlight().knownMinutes(), 1e-8);
+    assertEquals(10, missing.sunlight().unknownMinutes(), 1e-8);
+    assertNull(
+        analysis
+            .list(partial, params, null, null)
+            .cards()
+            .get(RouteAnalysisService.Card.VEGETATION_ROUTE)
+            .topCandidate());
+    assertEquals(
+        28, analysis.detail(id, frozen, main, 1).route().sunlight().exposureMinutes(), 1e-8);
+    assertEquals(.6, analysis.detail(id, frozen, main, 1).route().ndvi().mean(), 1e-9);
+
+    UUID replacement =
+        tx.execute(
+            s ->
+                routes.register(
+                    m,
+                    new Draft(
+                        topology,
+                        group,
+                        null,
+                        "open",
+                        a.startNode(),
+                        b.endNode(),
+                        "A",
+                        2,
+                        "fixture",
+                        first.members()),
+                    "admin"));
+    tx.executeWithoutResult(
+        s -> routes.verify(m, replacement, new Review(topology, true, false), "admin"));
+    assertThrows(ApiException.class, () -> analysis.detail(id, params, main, 1));
+    assertThrows(ApiException.class, () -> analysis.list(id, frozen, null, null));
+    trail(m, 9);
+    var stale =
+        analysis.list(
+            id, new RouteAnalysisService.Conditions(group, departure, 3d, null), null, null);
+    assertEquals("STALE_TOPOLOGY", stale.status());
+    assertTrue(stale.routes().isEmpty());
+  }
+
   private static String mountain() {
     String id = "fixture-" + UUID.randomUUID();
     jdbc.update("INSERT INTO mountains(id,name,longitude,latitude) VALUES(?,?,127,37)", id, id);
