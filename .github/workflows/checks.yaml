@@ -30,6 +30,18 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: ridgelens_test
+          POSTGRES_USER: ridgelens_test
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U ridgelens_test -d ridgelens_test"
+          --health-interval=5s --health-timeout=5s --health-retries=12
     defaults:
       run:
         working-directory: backend
@@ -41,3 +53,6 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: sh ./gradlew --no-daemon spotlessCheck build
+        env:
+          RIDGELENS_TEST_PG_URL: jdbc:postgresql://localhost:${{ job.services.postgis.ports[5432] }}/ridgelens_test
+          RIDGELENS_TEST_PG_PASSWORD: test-only

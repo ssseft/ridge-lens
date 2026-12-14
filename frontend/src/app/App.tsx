@@ -122,6 +122,7 @@ export function App() {
     referenceDate: hikeDate,
     hour: hikeDate ? hikeHour : '',
     selectedSegmentId: selectedTrailId,
+    publicationRevision,
   });
 
   useEffect(() => {

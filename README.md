@@ -29,6 +29,14 @@ docker compose down
 
 `docker compose down`은 컨테이너와 네트워크를 정리하고 DB 볼륨은 유지한다. 원본 GIS 자료는 Git에서 제외되는 루트 `data/`에 둔다.
 
+### 실제 분석 데이터와 개발 환경 복원
+
+공통 Compose는 새 named volume에서 Flyway V1~V17을 적용한다. 초기 산 정보가 등록되며 등산로·래스터·분석 이력은 자료 적재 또는 백업 복원을 통해 준비한다.
+
+복원한 볼륨을 쓰는 PC에서는 Git에서 제외되는 `compose.override.yaml`에서 `postgis-data`, `raster-data`, `operations-data`를 각각 `external: true`와 해당 볼륨의 `name`에 매핑한다. 이 파일이 있으면 일반 `docker compose up -d --build --wait`가 로컬 볼륨을 사용한다. 공통 설정만 확인할 때는 `docker compose -f compose.yaml config --quiet`를 실행한다.
+
+PostgreSQL 백업은 `pg_dump -Fc`를 사용한다. 래스터와 작업 파일은 해당 볼륨을 읽기 전용으로 마운트해 백업한다. 별도 볼륨에서 복원하고 Flyway 이력, 파일 체크섬, 산별 구간 수 및 API를 확인한 후 개발 환경을 전환한다. `docker compose down`은 named volume을 보존한다.
+
 ### 관리자 점검과 분석 운영
 
 ```powershell

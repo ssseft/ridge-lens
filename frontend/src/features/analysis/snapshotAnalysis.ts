@@ -198,8 +198,6 @@ export type SnapshotDetailState =
   | ({ status: 'error'; error: string } & { queryKey?: string })
   | ({ status: 'ready'; segment: MetricRow } & { queryKey?: string });
 
-const inFlightCreations = new Map<string, Promise<AnalysisSnapshot>>();
-
 function seoulToday() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul',
@@ -240,29 +238,14 @@ function cacheKey(mountainId: string, context: Record<string, string>) {
   return `ridgelens.snapshot.${mountainId}.${JSON.stringify(context)}`;
 }
 
-function cachedSnapshotId(key: string) {
-  try {
-    return sessionStorage.getItem(key) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function rememberSnapshot(key: string, snapshotId: string) {
-  try {
-    sessionStorage.setItem(key, snapshotId);
-  } catch {
-    // The snapshot remains available for this request even when storage is disabled.
-  }
-}
-
 async function createSnapshotOnce(
   api: Api,
+  snapshots: Map<string, Promise<AnalysisSnapshot>>,
   key: string,
   mountainId: string,
   context: Record<string, string>,
 ) {
-  const existing = inFlightCreations.get(key);
+  const existing = snapshots.get(key);
   if (existing) return existing;
   const request = api<AnalysisSnapshot>(
     `/api/admin/mountains/${encodeURIComponent(mountainId)}/analysis-snapshots`,
@@ -271,15 +254,13 @@ async function createSnapshotOnce(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(context),
     },
-  ).then((snapshot) => {
-    rememberSnapshot(key, snapshot.snapshotId);
-    return snapshot;
-  });
-  inFlightCreations.set(key, request);
+  );
+  snapshots.set(key, request);
   try {
     return await request;
-  } finally {
-    inFlightCreations.delete(key);
+  } catch (error) {
+    snapshots.delete(key);
+    throw error;
   }
 }
 
@@ -296,6 +277,7 @@ export function useSnapshotAnalysis({
   referenceDate,
   hour,
   selectedSegmentId,
+  publicationRevision,
 }: {
   api: Api;
   enabled: boolean;
@@ -303,10 +285,15 @@ export function useSnapshotAnalysis({
   referenceDate: string;
   hour: string;
   selectedSegmentId?: string;
+  publicationRevision: number;
 }) {
   const [state, setState] = useState<SnapshotAnalysisState>({ status: 'idle' });
   const [detail, setDetail] = useState<SnapshotDetailState>({ status: 'idle' });
   const [retry, setRetry] = useState(0);
+  const snapshots = useMemo(
+    () => new Map<string, Promise<AnalysisSnapshot>>(),
+    [],
+  );
   const sequence = useRef(0);
   const pageRequest = useRef<AbortController | undefined>(undefined);
   const queryContext = useMemo(
@@ -315,8 +302,10 @@ export function useSnapshotAnalysis({
   );
   const expectedQueryKey = useMemo(
     () =>
-      mountainId ? `${cacheKey(mountainId, queryContext)}:${retry}` : undefined,
-    [mountainId, queryContext, retry],
+      mountainId
+        ? `${cacheKey(mountainId, queryContext)}:${publicationRevision}:${retry}`
+        : undefined,
+    [mountainId, queryContext, publicationRevision, retry],
   );
   const visibleState: SnapshotAnalysisState = !enabled
     ? { status: 'auth-required' }
@@ -332,40 +321,18 @@ export function useSnapshotAnalysis({
     const controller = new AbortController();
     const requestSequence = ++sequence.current;
     const context = queryContext;
-    const key = cacheKey(selectedMountainId, context);
     const stateKey = expectedQueryKey as string;
     const root = '/api/admin/analysis-snapshots/';
     const request = { signal: controller.signal };
     async function load() {
       try {
-        let snapshot: AnalysisSnapshot | undefined;
-        let snapshotId = cachedSnapshotId(key);
-        if (snapshotId) {
-          try {
-            snapshot = await api<AnalysisSnapshot>(
-              `${root}${snapshotId}`,
-              request,
-            );
-          } catch (error) {
-            if (!errorMessage(error).includes('(404)')) throw error;
-            snapshotId = undefined;
-            try {
-              sessionStorage.removeItem(key);
-            } catch {
-              // Ignore unavailable browser storage.
-            }
-          }
-        }
-        if (!snapshot) {
-          if (controller.signal.aborted) return;
-          snapshot = await createSnapshotOnce(
-            api,
-            key,
-            selectedMountainId,
-            context,
-          );
-          snapshotId = snapshot.snapshotId;
-        }
+        const { snapshotId } = await createSnapshotOnce(
+          api,
+          snapshots,
+          stateKey,
+          selectedMountainId,
+          context,
+        );
         if (controller.signal.aborted) return;
 
         let summary = await api<SnapshotSummary>(
@@ -385,14 +352,30 @@ export function useSnapshotAnalysis({
         if (summary.aggregationStatus !== 'READY')
           throw new Error('지표 집계가 아직 준비되지 않았습니다.');
 
-        const [updatedSnapshot, page] = await Promise.all([
+        const [updatedSnapshot, firstPage] = await Promise.all([
           api<AnalysisSnapshot>(`${root}${snapshotId}`, request),
           api<SegmentPage>(
             `${root}${snapshotId}/segments?limit=1000&offset=0`,
             request,
           ),
         ]);
-        if (page.segments.length !== page.total)
+        const segments = [...firstPage.segments];
+        while (
+          segments.length < firstPage.total &&
+          !controller.signal.aborted
+        ) {
+          const page = await api<SegmentPage>(
+            `${root}${snapshotId}/segments?limit=1000&offset=${segments.length}`,
+            request,
+          );
+          if (page.total !== firstPage.total || !page.segments.length) break;
+          segments.push(...page.segments);
+        }
+        if (controller.signal.aborted) return;
+        if (
+          segments.length !== firstPage.total ||
+          segments.length !== summary.totalSegments
+        )
           throw new Error('전체 스냅샷 구간을 불러오지 못했습니다.');
 
         const rankingResults = await Promise.allSettled(
@@ -417,7 +400,7 @@ export function useSnapshotAnalysis({
           queryKey: stateKey,
           snapshot: updatedSnapshot,
           summary,
-          segments: page.segments,
+          segments,
           rankings,
           rankingErrors,
         });
@@ -433,16 +416,7 @@ export function useSnapshotAnalysis({
 
     void load();
     return () => controller.abort();
-  }, [
-    api,
-    enabled,
-    mountainId,
-    referenceDate,
-    hour,
-    retry,
-    queryContext,
-    expectedQueryKey,
-  ]);
+  }, [api, enabled, mountainId, snapshots, queryContext, expectedQueryKey]);
 
   const snapshotId =
     visibleState.status === 'ready'
@@ -533,6 +507,9 @@ export function useSnapshotAnalysis({
     state: visibleState,
     detail: visibleDetail,
     loadRankingPage,
-    retry: () => setRetry((value) => value + 1),
+    retry: () => {
+      snapshots.clear();
+      setRetry((value) => value + 1);
+    },
   };
 }

@@ -4,6 +4,7 @@ import static org.ridgelens.global.time.ServiceTime.SEOUL;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -30,9 +31,12 @@ import org.ridgelens.sunlight.dto.SunlightWindowResponse;
 import org.ridgelens.sunlight.service.SunlightService;
 import org.ridgelens.weather.model.WeatherSnapshot;
 import org.ridgelens.weather.service.WeatherService;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
@@ -45,9 +49,25 @@ public class AnalysisSnapshotService {
   private final WeatherService weather;
   private final JsonMapper json;
   private final Clock clock;
+  private final PlatformTransactionManager transactions;
 
-  @Transactional(isolation = Isolation.REPEATABLE_READ)
   public AnalysisSnapshotResponse create(String mountainId, AnalysisSnapshotRequest input) {
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return transaction.execute(status -> createSnapshot(mountainId, input));
+      } catch (ConcurrencyFailureException exception) {
+        // PostgreSQL can reject the losing concurrent INSERT under REPEATABLE READ.
+        if (attempt == 3
+            || !(exception.getMostSpecificCause() instanceof SQLException sql)
+            || !"40001".equals(sql.getSQLState())) throw exception;
+      }
+    }
+  }
+
+  private AnalysisSnapshotResponse createSnapshot(
+      String mountainId, AnalysisSnapshotRequest input) {
     AnalysisSnapshotRequest request =
         input == null
             ? new AnalysisSnapshotRequest(null, null, null, null, null, null, null)

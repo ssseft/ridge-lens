@@ -197,6 +197,9 @@ export function AnalysisDashboard({
       data-snapshot-id={snapshot.snapshotId}
       data-aggregation-id={summary.aggregationId}
     >
+      <button className="button" type="button" onClick={onRetry}>
+        최신 분석 불러오기
+      </button>
       <section className="analysis-summary-grid" aria-label="산별 환경 요약">
         <article>
           <span>전체 구간</span>

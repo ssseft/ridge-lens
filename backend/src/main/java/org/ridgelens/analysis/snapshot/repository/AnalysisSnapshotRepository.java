@@ -155,6 +155,7 @@ public class AnalysisSnapshotRepository {
           """,
           id,
           input.mountainId());
+      jdbc.update("UPDATE mountain_analysis_snapshots SET segments_sealed=true WHERE id=?", id);
     }
     return jdbc.queryForObject(
         "SELECT id FROM mountain_analysis_snapshots WHERE context_hash=?",
@@ -168,7 +169,8 @@ public class AnalysisSnapshotRepository {
         SELECT s.*,m.name AS mountain_name,
           (SELECT count(*) FROM mountain_analysis_segments t WHERE t.snapshot_id=s.id) AS total_segments,
           source_refs::text AS source_refs_text
-        FROM mountain_analysis_snapshots s JOIN mountains m ON m.id=s.mountain_id WHERE s.id=?
+        FROM mountain_analysis_snapshots s JOIN mountains m ON m.id=s.mountain_id
+        WHERE s.id=? AND s.segments_sealed
         """,
         rows -> {
           if (!rows.next()) return null;
