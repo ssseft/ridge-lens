@@ -1,6 +1,7 @@
 package org.ridgelens.analysis.snapshot.service;
 
-import java.time.Duration;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +9,9 @@ import org.ridgelens.global.error.ApiException;
 import tools.jackson.databind.JsonNode;
 
 final class RouteExposure {
+  private static final BigDecimal NANOS_PER_MINUTE = BigDecimal.valueOf(60_000_000_000L);
+  private static final BigDecimal NANOS_PER_METRE_AT_KMH = BigDecimal.valueOf(3_600_000_000L);
+
   record Segment(String id, double lengthM, JsonNode metrics) {}
 
   record Window(
@@ -39,7 +43,11 @@ final class RouteExposure {
   static Result calculate(
       List<Segment> segments, OffsetDateTime departure, Double speedKmh, String solarBlock) {
     double length = 0, valid = 0, unknown = 0, weighted = 0;
-    double elapsed = 0, known = 0, exposed = 0;
+    BigDecimal travelledM = BigDecimal.ZERO;
+    BigDecimal elapsedNanos = BigDecimal.ZERO;
+    BigDecimal knownNanos = BigDecimal.ZERO;
+    double exposed = 0;
+    BigDecimal speed = speedKmh == null ? null : BigDecimal.valueOf(speedKmh);
     String analysisId = null, terrainVersion = null;
     boolean mixed = false, missing = false;
     var evidence = new ArrayList<Window>();
@@ -61,22 +69,23 @@ final class RouteExposure {
         }
       }
       if (speedKmh == null) continue;
-      double duration = metres * .06 / speedKmh;
-      double exit = elapsed + duration;
-      if (!(exit > elapsed) || !Double.isFinite(exit))
+      travelledM = travelledM.add(BigDecimal.valueOf(metres));
+      BigDecimal exitNanos =
+          travelledM.multiply(NANOS_PER_METRE_AT_KMH).divide(speed, 0, RoundingMode.HALF_UP);
+      if (exitNanos.compareTo(elapsedNanos) <= 0)
         throw ApiException.badRequest("SPEED_OUTSIDE_NUMERIC_RANGE");
       if (solarBlock == null) {
-        double segmentKnown = 0;
-        double cursor = elapsed;
+        BigDecimal segmentKnownNanos = BigDecimal.ZERO;
+        BigDecimal cursorNanos = elapsedNanos;
         if (metric != null) {
           for (JsonNode slot : metric.path("route_sunlight_slots")) {
             var from = OffsetDateTime.parse(slot.path("from").asText());
             var to = OffsetDateTime.parse(slot.path("to").asText());
-            double left = Math.max(elapsed, minutesBetween(departure, from));
-            double right = Math.min(exit, minutesBetween(departure, to));
-            if (right <= left) continue;
-            if (left > cursor) missing = true;
-            if (left < cursor) {
+            BigDecimal leftNanos = elapsedNanos.max(nanosBetween(departure, from));
+            BigDecimal rightNanos = exitNanos.min(nanosBetween(departure, to));
+            if (rightNanos.compareTo(leftNanos) <= 0) continue;
+            if (leftNanos.compareTo(cursorNanos) > 0) missing = true;
+            if (leftNanos.compareTo(cursorNanos) < 0) {
               mixed = true;
               continue;
             }
@@ -88,18 +97,19 @@ final class RouteExposure {
             } else if (!analysisId.equals(run) || !terrainVersion.equals(terrain)) {
               mixed = true;
             }
-            double overlap = right - left;
+            BigDecimal overlapNanos = rightNanos.subtract(leftNanos);
+            double overlap = minutes(overlapNanos);
             double sun = overlap * (slot.path("meanMinutes").asDouble() / 60);
-            segmentKnown += overlap;
+            segmentKnownNanos = segmentKnownNanos.add(overlapNanos);
             exposed += sun;
-            cursor = right;
+            cursorNanos = rightNanos;
             evidence.add(new Window(segment.id(), from, to, run, terrain, overlap, sun));
           }
         }
-        if (cursor < exit) missing = true;
-        known += segmentKnown;
+        if (cursorNanos.compareTo(exitNanos) < 0) missing = true;
+        knownNanos = knownNanos.add(segmentKnownNanos);
       }
-      elapsed = exit;
+      elapsedNanos = exitNanos;
     }
     var ndvi =
         new Ndvi(
@@ -118,23 +128,32 @@ final class RouteExposure {
                 ? "INCONSISTENT_SLOTS"
                 : missing ? "MISSING_OR_UNVERIFIED_SLOTS" : "REFERENCE_ONLY";
     boolean complete = "REFERENCE_ONLY".equals(status);
-    known = mixed ? 0 : Math.min(known, elapsed);
-    exposed = Math.min(exposed, elapsed);
+    if (mixed) knownNanos = BigDecimal.ZERO;
+    double elapsed = minutes(elapsedNanos);
+    double known = minutes(knownNanos.min(elapsedNanos));
+    double unknownMinutes = elapsed - known;
+    double exposure = Math.min(exposed, elapsed);
     return new Result(
         length,
         ndvi,
         elapsed,
         new Sunlight(
-            complete ? exposed : null,
-            complete ? exposed / elapsed : null,
+            complete ? exposure : null,
+            complete ? exposure / elapsed : null,
             known,
-            elapsed - known,
+            unknownMinutes,
             status,
             mixed ? List.of() : List.copyOf(evidence)));
   }
 
-  private static double minutesBetween(OffsetDateTime a, OffsetDateTime b) {
-    Duration interval = Duration.between(a, b);
-    return (interval.getSeconds() + interval.getNano() / 1e9) / 60;
+  private static BigDecimal nanosBetween(OffsetDateTime a, OffsetDateTime b) {
+    var interval = java.time.Duration.between(a, b);
+    return BigDecimal.valueOf(interval.getSeconds())
+        .multiply(BigDecimal.valueOf(1_000_000_000L))
+        .add(BigDecimal.valueOf(interval.getNano()));
+  }
+
+  private static double minutes(BigDecimal nanos) {
+    return nanos.divide(NANOS_PER_MINUTE, 15, RoundingMode.HALF_UP).doubleValue();
   }
 }

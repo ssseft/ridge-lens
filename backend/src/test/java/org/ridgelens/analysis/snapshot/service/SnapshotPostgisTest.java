@@ -407,8 +407,19 @@ class SnapshotPostgisTest {
               "SELECT to_jsonb(s)::text FROM trail_route_segments s WHERE route_id=?",
               String.class,
               route);
+      migration.target("19").load().migrate();
       latest.migrate();
       latest.validate();
+      assertEquals(
+          7,
+          db.queryForObject(
+              """
+              SELECT count(*) FROM pg_trigger t
+              JOIN pg_class c ON c.oid=t.tgrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE NOT t.tgisinternal AND tgname LIKE '%no_truncate' AND n.nspname=?
+              """,
+              Integer.class, legacySchema));
       assertEquals(
           memberBefore,
           db.queryForObject(
@@ -434,6 +445,245 @@ class SnapshotPostgisTest {
     } finally {
       admin.execute("DROP SCHEMA " + legacySchema + " CASCADE");
     }
+  }
+
+  @Test
+  void rejectsTruncateCascadeAndMultiTableTruncateOfSnapshotAndRouteData() {
+    var statements =
+        List.of(
+            "TRUNCATE mountain_analysis_metric_segments",
+            "TRUNCATE mountain_analysis_snapshots CASCADE",
+            "TRUNCATE mountain_analysis_snapshots, mountain_analysis_metric_sets",
+            "TRUNCATE trail_route_groups, trail_routes, trail_route_segments");
+    for (String statement : statements) {
+      assertThrows(
+          DataAccessException.class,
+          () -> tx.executeWithoutResult(status -> jdbc.execute(statement)),
+          statement);
+    }
+  }
+
+  @Test
+  void rejectsSameDirectedPathWhenItIsSplitAcrossDifferentSegments() throws Exception {
+    String mountain = "gwanaksan";
+    var routes = new RouteService(jdbc, JsonMapper.builder().build());
+    jdbc.update(
+        """
+        INSERT INTO trail_segments(mountain_id,source_dataset,source_version,source_mountain_code,source_id,geom)
+        VALUES (?, 'route-equivalence', 'v1', 'fixture', 'a', ST_GeomFromText('LINESTRING(127 37,127.001 37)',4326)),
+               (?, 'route-equivalence', 'v1', 'fixture', 'b', ST_GeomFromText('LINESTRING(127.001 37,127.002 37)',4326)),
+               (?, 'route-equivalence', 'v1', 'fixture', 'branch', ST_GeomFromText('LINESTRING(127.001 37,127.0015 37.001,127.002 37)',4326)),
+               (?, 'route-equivalence', 'v1', 'fixture', 'whole', ST_GeomFromText('LINESTRING(127 37,127.0005 37,127.002 37)',4326))
+        """,
+        mountain,
+        mountain,
+        mountain,
+        mountain);
+    var network = routes.list(mountain);
+    var aId =
+        jdbc.queryForObject(
+            "SELECT id::text FROM trail_segments WHERE mountain_id=? AND source_id='a'",
+            String.class,
+            mountain);
+    var bId =
+        jdbc.queryForObject(
+            "SELECT id::text FROM trail_segments WHERE mountain_id=? AND source_id='b'",
+            String.class,
+            mountain);
+    var startNode =
+        network.endpoints().stream()
+            .filter(n -> n.segmentId().equals(aId))
+            .findFirst()
+            .orElseThrow()
+            .startNode();
+    var endNode =
+        network.endpoints().stream()
+            .filter(n -> n.segmentId().equals(bId))
+            .findFirst()
+            .orElseThrow()
+            .endNode();
+    var pieces =
+        jdbc.query(
+            """
+            SELECT id::text FROM trail_segments WHERE mountain_id=? AND source_dataset='route-equivalence'
+            ORDER BY CASE source_id WHEN 'a' THEN 1 WHEN 'b' THEN 2 WHEN 'whole' THEN 3 ELSE 4 END
+            """,
+            (rs, row) -> rs.getString(1),
+            mountain);
+    String a = pieces.get(0);
+    String b = pieces.get(1);
+    String whole = pieces.get(2);
+    UUID first =
+        tx.execute(
+            s ->
+                routes.register(
+                    mountain,
+                    new Draft(
+                        network.topologyVersion(),
+                        null,
+                        "first",
+                        "open",
+                        startNode,
+                        endNode,
+                        "route-equivalence",
+                        1,
+                        "fixture",
+                        List.of(new Member(1, a, "FORWARD"), new Member(2, b, "FORWARD"))),
+                    "admin"));
+    UUID group =
+        jdbc.queryForObject("SELECT group_id FROM trail_routes WHERE id=?", UUID.class, first);
+    UUID split =
+        tx.execute(
+            s ->
+                routes.register(
+                    mountain,
+                    new Draft(
+                        network.topologyVersion(),
+                        group,
+                        null,
+                        "open",
+                        startNode,
+                        endNode,
+                        "split",
+                        1,
+                        "fixture",
+                        List.of(new Member(1, whole, "FORWARD"))),
+                    "admin"));
+
+    assertTrue(
+        jdbc.queryForObject("SELECT trail_route_paths_equal(?,?)", Boolean.class, first, split));
+    var ready = new CountDownLatch(2);
+    var start = new CountDownLatch(1);
+    var pool = Executors.newFixedThreadPool(2);
+    try {
+      var review = new Review(network.topologyVersion(), true, true);
+      var results =
+          List.of(first, split).stream()
+              .map(
+                  id ->
+                      pool.submit(
+                          () -> {
+                            ready.countDown();
+                            if (!start.await(5, TimeUnit.SECONDS)) return false;
+                            try {
+                              tx.executeWithoutResult(
+                                  s -> routes.verify(mountain, id, review, "admin"));
+                              return true;
+                            } catch (ApiException | DataAccessException e) {
+                              return false;
+                            }
+                          }))
+              .toList();
+      assertTrue(ready.await(5, TimeUnit.SECONDS));
+      start.countDown();
+      long verified = 0;
+      for (var result : results) if (result.get(10, TimeUnit.SECONDS)) verified++;
+      assertEquals(1, verified);
+    } finally {
+      pool.shutdownNow();
+    }
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "SELECT count(*) FROM trail_routes WHERE id IN (?,?) AND status='VERIFIED'",
+            Integer.class,
+            first,
+            split));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "SELECT count(*) FROM trail_routes WHERE id IN (?,?) AND status='DRAFT'",
+            Integer.class,
+            first,
+            split));
+    UUID direct =
+        tx.execute(
+            s ->
+                routes.register(
+                    mountain,
+                    new Draft(
+                        network.topologyVersion(),
+                        group,
+                        null,
+                        "open",
+                        startNode,
+                        endNode,
+                        "direct-sql",
+                        1,
+                        "fixture",
+                        List.of(new Member(1, whole, "FORWARD"))),
+                    "admin"));
+    assertThrows(
+        DataAccessException.class,
+        () ->
+            tx.executeWithoutResult(
+                s ->
+                    jdbc.update(
+                        "UPDATE trail_routes SET status='VERIFIED',reviewed_by='admin',reviewed_at=now() WHERE id=?",
+                        direct)));
+    assertEquals(
+        "DRAFT",
+        jdbc.queryForObject("SELECT status FROM trail_routes WHERE id=?", String.class, direct));
+
+    UUID partial =
+        tx.execute(
+            s ->
+                routes.register(
+                    mountain,
+                    new Draft(
+                        network.topologyVersion(),
+                        group,
+                        null,
+                        "open",
+                        startNode,
+                        endNode,
+                        "partial",
+                        1,
+                        "fixture",
+                        List.of(
+                            new Member(1, a, "FORWARD"), new Member(2, pieces.get(3), "FORWARD"))),
+                    "admin"));
+    assertFalse(
+        jdbc.queryForObject("SELECT trail_route_paths_equal(?,?)", Boolean.class, first, partial));
+    tx.executeWithoutResult(
+        s ->
+            routes.verify(
+                mountain, partial, new Review(network.topologyVersion(), true, false), "admin"));
+
+    UUID reverseGroupRoute =
+        tx.execute(
+            s ->
+                routes.register(
+                    mountain,
+                    new Draft(
+                        network.topologyVersion(),
+                        null,
+                        "reverse-group",
+                        "open",
+                        endNode,
+                        startNode,
+                        "reverse",
+                        1,
+                        "fixture",
+                        List.of(new Member(1, b, "REVERSE"), new Member(2, a, "REVERSE"))),
+                    "admin"));
+    assertFalse(
+        jdbc.queryForObject(
+            "SELECT trail_route_paths_equal(?,?)", Boolean.class, first, reverseGroupRoute));
+    tx.executeWithoutResult(
+        s ->
+            routes.verify(
+                mountain,
+                reverseGroupRoute,
+                new Review(network.topologyVersion(), true, false),
+                "admin"));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "SELECT count(*) FROM trail_routes WHERE id=? AND group_id<>? AND status='VERIFIED'",
+            Integer.class,
+            reverseGroupRoute,
+            group));
   }
 
   private static AnalysisSnapshotRequest request() {

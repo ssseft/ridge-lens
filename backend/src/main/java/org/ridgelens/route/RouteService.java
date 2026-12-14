@@ -235,8 +235,7 @@ public class RouteService {
               UPDATE trail_routes SET status='VERIFIED',reviewed_by=?,reviewed_at=now()
               WHERE id=? AND NOT EXISTS (
               SELECT FROM trail_routes other WHERE other.group_id=? AND other.status='VERIFIED'
-              AND (SELECT array_agg(segment_id ORDER BY seq) FROM trail_route_segments WHERE route_id=other.id)
-              = (SELECT array_agg(segment_id ORDER BY seq) FROM trail_route_segments WHERE route_id=?))
+              AND trail_route_paths_equal(other.id, ?))
               """,
               actor,
               id,
