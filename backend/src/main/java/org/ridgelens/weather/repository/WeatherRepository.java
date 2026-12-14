@@ -7,6 +7,7 @@ import org.ridgelens.weather.dto.WeatherAttemptResponse;
 import org.ridgelens.weather.dto.WeatherReadingResponse;
 import org.ridgelens.weather.model.MountainWeatherSource;
 import org.ridgelens.weather.model.WeatherSample;
+import org.ridgelens.weather.model.WeatherSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -42,6 +43,91 @@ public class WeatherRepository {
               rows.getString("selection_reason"));
         },
         mountain);
+  }
+
+  public WeatherSnapshot snapshot(String mountain, OffsetDateTime asOf, boolean explicitAsOf) {
+    MountainWeatherSource source = source(mountain);
+    if (source == null)
+      return new WeatherSnapshot(
+          "mountain_unavailable", "UNAVAILABLE", null, null, null, null, null, null);
+    String grid = source.grid().code();
+    WeatherSnapshot.Reading observation =
+        source.stationId() == null
+            ? null
+            : latest("observation", source.stationId().toString(), asOf);
+    WeatherSnapshot.Reading forecast = latest("forecast", grid, asOf);
+    WeatherSnapshot.Attempt observationAttempt =
+        source.stationId() == null
+            ? null
+            : latestAttempt("observation", source.stationId().toString(), asOf);
+    WeatherSnapshot.Attempt forecastAttempt = latestAttempt("forecast", grid, asOf);
+    boolean hasSample = observation != null || forecast != null;
+    boolean failedAttempt = failed(observationAttempt) || failed(forecastAttempt);
+    String status =
+        hasSample
+            ? "available"
+            : failedAttempt
+                ? "external_lookup_failed"
+                : source.stationId() == null ? "source_unmapped" : "not_available";
+    String mappingStatus =
+        explicitAsOf ? "CURRENT_ONLY" : source.stationId() == null ? "NOT_MAPPED" : "CURRENT";
+    return new WeatherSnapshot(
+        status,
+        mappingStatus,
+        source.stationId(),
+        grid,
+        observation,
+        forecast,
+        observationAttempt,
+        forecastAttempt);
+  }
+
+  private WeatherSnapshot.Attempt latestAttempt(String kind, String code, OffsetDateTime asOf) {
+    return jdbc.query(
+        """
+        SELECT status,attempted_at FROM weather_fetch_status
+        WHERE provider='KMA' AND kind=? AND source_code=? AND attempted_at<=?
+        """,
+        rows ->
+            rows.next()
+                ? new WeatherSnapshot.Attempt(
+                    rows.getString("status"), rows.getObject("attempted_at", OffsetDateTime.class))
+                : null,
+        kind,
+        code,
+        asOf);
+  }
+
+  private static boolean failed(WeatherSnapshot.Attempt attempt) {
+    return attempt != null && !List.of("ok", "no_data").contains(attempt.status());
+  }
+
+  private WeatherSnapshot.Reading latest(String kind, String code, OffsetDateTime asOf) {
+    return jdbc.query(
+        """
+        SELECT id,issued_at,valid_at,collected_at FROM weather_sample
+        WHERE provider='KMA' AND kind=? AND source_code=? AND issued_at<=? AND collected_at<=?
+          AND ((?='observation' AND valid_at<=?) OR (?='forecast' AND valid_at>=?))
+        ORDER BY CASE WHEN ?='observation' THEN valid_at ELSE issued_at END DESC,
+                 valid_at DESC, issued_at DESC, collected_at DESC, id DESC LIMIT 1
+        """,
+        rows ->
+            rows.next()
+                ? new WeatherSnapshot.Reading(
+                    rows.getString("id"),
+                    rows.getObject("issued_at", OffsetDateTime.class),
+                    rows.getObject("valid_at", OffsetDateTime.class),
+                    rows.getObject("collected_at", OffsetDateTime.class))
+                : null,
+        kind,
+        code,
+        asOf,
+        asOf,
+        kind,
+        asOf,
+        kind,
+        asOf,
+        kind);
   }
 
   public void registerNearestStation(String mountain) {

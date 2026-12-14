@@ -1,7 +1,11 @@
 package org.ridgelens.trail.repository;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.ridgelens.trail.dto.TrailCollectionResponse.TrailFeature;
@@ -60,5 +64,34 @@ public class TrailRepository {
             Boolean.class,
             mountainId,
             segmentId));
+  }
+
+  public String sourceVersion(String mountainId) {
+    String source =
+        jdbc.query(
+            "SELECT id,length_m,source_version,md5(source_version || ST_AsEWKB(geom)::text) AS geometry_signature FROM trail_segments WHERE mountain_id=? ORDER BY id",
+            rows -> {
+              StringBuilder value = new StringBuilder();
+              while (rows.next()) {
+                value
+                    .append(rows.getLong("id"))
+                    .append('|')
+                    .append(rows.getString("source_version"))
+                    .append('|')
+                    .append(rows.getString("geometry_signature"))
+                    .append('|')
+                    .append(Double.toString(rows.getDouble("length_m")))
+                    .append('\n');
+              }
+              return value.toString();
+            },
+            mountainId);
+    try {
+      return HexFormat.of()
+          .formatHex(
+              MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 is unavailable", exception);
+    }
   }
 }

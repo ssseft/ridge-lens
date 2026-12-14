@@ -2,6 +2,7 @@
 
 export type TrailCollection = {
   type: 'FeatureCollection';
+  sourceVersion?: string;
   features: {
     type: 'Feature';
     id: string;

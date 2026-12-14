@@ -38,6 +38,7 @@ const sunStyles = ['#62756e', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
   ],
 );
 const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
+const rankColors = ['#175c42', '#3b8964', '#78a84e', '#d2a638', '#a65e32'];
 
 type TrailMapProps = {
   mountain:
@@ -48,7 +49,10 @@ type TrailMapProps = {
   selectedId: string | undefined;
   rasterAsset: RasterAsset | undefined;
   sunlight: SunlightWindow | undefined;
-  layer: 'trails' | 'ndvi' | 'sunlight';
+  layer: 'trails' | 'ndvi' | 'sunlight' | 'ranking';
+  rankingBySegment: globalThis.Map<string, number>;
+  rankingCardKind?: string;
+  rankingStatus?: string;
   onSelect: (id: string | undefined) => void;
 };
 
@@ -60,6 +64,9 @@ export function TrailMap({
   rasterAsset,
   sunlight,
   layer,
+  rankingBySegment,
+  rankingCardKind,
+  rankingStatus,
   onSelect,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
@@ -262,6 +269,27 @@ export function TrailMap({
     });
   }, [sunlight, layer]);
 
+  useEffect(() => {
+    const trailLayer = layers.current?.trailLayer;
+    if (!trailLayer) return;
+    if (layer !== 'ranking') return;
+    trailLayer.setStyle((feature) => {
+      const rank = rankingBySegment.get(String(feature.getId()));
+      if (rank === undefined)
+        return [
+          trailStyle[0],
+          new Style({ stroke: new Stroke({ color: '#b8c0bd', width: 2 }) }),
+        ];
+      const bucket = Math.min(4, Math.max(0, Math.floor((rank - 1) / 2)));
+      return [
+        trailStyle[0],
+        new Style({
+          stroke: new Stroke({ color: rankColors[bucket], width: 5 }),
+        }),
+      ];
+    });
+  }, [rankingBySegment, layer]);
+
   return (
     <section className="map-shell" aria-label="산행 지도">
       <div className="map-overview">
@@ -290,7 +318,9 @@ export function TrailMap({
               ? 'NDVI 식생지수'
               : layer === 'sunlight'
                 ? '잠재 일조'
-                : '등산로 네트워크'}
+                : layer === 'ranking'
+                  ? '목적별 상대 순위'
+                  : '등산로 네트워크'}
           </small>
         </div>
       </div>
@@ -338,6 +368,16 @@ export function TrailMap({
           <span>회색 · 자료 없음</span>
           <span>보라 → 노랑 · 0–60분</span>
         </div>
+      )}
+      {layer === 'ranking' && (
+        <aside className="sunlight-legend" aria-label="목적별 순위 범례">
+          <strong>목적별 상대 순위 · {rankingStatus ?? '자료 없음'}</strong>
+          <span>초록 → 갈색 · 상위 10개 표시</span>
+          <span>회색 · 해당 카드 상위 후보 외 구간</span>
+          <small>
+            {rankingCardKind ?? '카드 선택 필요'} · 안전·위험 등급 아님
+          </small>
+        </aside>
       )}
       <div
         className="map"
