@@ -19,6 +19,7 @@ import './map.css';
 import { observationLabel, type RasterAsset } from '../raster/rasterAssets';
 import type { SunlightWindow } from '../sunlight/sunlight';
 import type { TrailCollection } from '../trail/trails';
+import type { RouteDetail } from '../analysis/routeAnalysis';
 
 const initialCenter = fromLonLat([126.9639, 37.4453]);
 const geoJSON = new GeoJSON();
@@ -30,6 +31,10 @@ const trailStyle = [
 const selectedStyle = [
   new Style({ stroke: new Stroke({ color: '#fff', width: 9 }), zIndex: 1 }),
   new Style({ stroke: new Stroke({ color: '#174c3c', width: 6 }), zIndex: 2 }),
+];
+const routeStyle = [
+  new Style({ stroke: new Stroke({ color: '#fff', width: 10 }) }),
+  new Style({ stroke: new Stroke({ color: '#d56a1e', width: 6 }) }),
 ];
 const sunStyles = ['#62756e', '#59428e', '#a05b36', '#e09b22', '#f6cc45'].map(
   (color) => [
@@ -53,7 +58,11 @@ type TrailMapProps = {
   rankingBySegment: globalThis.Map<string, number>;
   rankingCardKind?: string;
   rankingStatus?: string;
+  routeMembers: RouteDetail['members'] | undefined;
+  routeName: string | undefined;
+  selectedRouteId: string | undefined;
   onSelect: (id: string | undefined) => void;
+  onSelectRoute: (id: string | undefined) => void;
 };
 
 export function TrailMap({
@@ -67,10 +76,18 @@ export function TrailMap({
   rankingBySegment,
   rankingCardKind,
   rankingStatus,
+  routeMembers,
+  routeName,
+  selectedRouteId,
   onSelect,
+  onSelectRoute,
 }: TrailMapProps) {
   const target = useRef<HTMLDivElement>(null);
   const selectedLabel = useRef<HTMLDivElement>(null);
+  const routeSelection = useRef({ selectedRouteId, onSelectRoute });
+  useEffect(() => {
+    routeSelection.current = { selectedRouteId, onSelectRoute };
+  }, [selectedRouteId, onSelectRoute]);
   const rasterRequest = useMemo(
     () => rasterAsset && { asset: rasterAsset },
     [rasterAsset],
@@ -84,6 +101,8 @@ export function TrailMap({
     source: VectorSource;
     ndviLayer: WebGLTileLayer;
     trailLayer: VectorLayer<VectorSource>;
+    routeSource: VectorSource;
+    routeLayer: VectorLayer<VectorSource>;
     selectionOverlay: Overlay;
   } | null>(null);
 
@@ -91,6 +110,12 @@ export function TrailMap({
     if (!target.current) return;
     const source = new VectorSource({ wrapX: false });
     const trailLayer = new VectorLayer({ source, style: trailStyle });
+    const routeSource = new VectorSource({ wrapX: false });
+    const routeLayer = new VectorLayer({
+      source: routeSource,
+      style: routeStyle,
+      zIndex: 10,
+    });
     const ndviLayer = new WebGLTileLayer({
       style: {
         color: [
@@ -117,6 +142,7 @@ export function TrailMap({
         new TileLayer({ source: new OSM(), opacity: 0.64 }),
         ndviLayer,
         trailLayer,
+        routeLayer,
       ],
       view: new View({
         center: initialCenter,
@@ -131,11 +157,30 @@ export function TrailMap({
       stopEvent: false,
     });
     map.addOverlay(selectionOverlay);
-    layers.current = { map, source, ndviLayer, trailLayer, selectionOverlay };
+    layers.current = {
+      map,
+      source,
+      ndviLayer,
+      trailLayer,
+      routeSource,
+      routeLayer,
+      selectionOverlay,
+    };
     const resizeObserver = new ResizeObserver(() => map.updateSize());
     resizeObserver.observe(target.current);
 
     map.on('singleclick', (event) => {
+      const routeFeature = map.forEachFeatureAtPixel(
+        event.pixel,
+        (feature) => feature,
+        { layerFilter: (layer) => layer === routeLayer, hitTolerance: 6 },
+      );
+      if (routeFeature) {
+        routeSelection.current.onSelectRoute(
+          routeSelection.current.selectedRouteId,
+        );
+        return;
+      }
       const id = map.forEachFeatureAtPixel(
         event.pixel,
         (feature) => feature.getId(),
@@ -151,6 +196,21 @@ export function TrailMap({
       layers.current = null;
     };
   }, [onSelect]);
+
+  useEffect(() => {
+    const current = layers.current;
+    if (!current) return;
+    current.routeSource.clear(true);
+    if (!routeMembers?.features.length) return;
+    current.routeSource.addFeatures(
+      geoJSON.readFeatures(routeMembers, {
+        dataProjection: 'EPSG:4326',
+        featureProjection: current.map.getView().getProjection(),
+      }),
+    );
+    const extent = current.routeSource.getExtent();
+    if (extent) current.map.getView().fit(extent, trailFitOptions);
+  }, [routeMembers]);
 
   useLayoutEffect(() => {
     const layer = layers.current?.ndviLayer;
@@ -300,16 +360,19 @@ export function TrailMap({
               : '산별 종합 환경 분석'}
           </strong>
           <span>
-            {selectedId
-              ? `선택 · 구간 ${selectedId}`
-              : '등산로 구간을 선택하세요.'}
+            {routeName ??
+              (selectedId
+                ? `선택 · 구간 ${selectedId}`
+                : '등산로 구간을 선택하세요.')}
           </span>
         </div>
         <div className="map-info">
-          <strong>전체 등산로 지도</strong>
+          <strong>{routeName ? '선택 경로 강조' : '전체 등산로 지도'}</strong>
           <span role="status">
             {collection
-              ? `${collection.features.length}개 등록 구간`
+              ? routeName
+                ? `${routeMembers?.features.length ?? 0}개 순서 구간 · 주황색 경로`
+                : `${collection.features.length}개 등록 구간`
               : trailStatus || '산 선택 필요'}
           </span>
           <small>
@@ -386,6 +449,12 @@ export function TrailMap({
         aria-label="OpenStreetMap, NDVI 및 등산로 지도"
         tabIndex={0}
       />
+      {routeName && (
+        <p className="route-map-hint" role="status">
+          주황색 강조선은 검수 경로의 순서와 방향을 보존합니다. 선을 선택하면
+          경로 상세를 엽니다.
+        </p>
+      )}
       {layer === 'ndvi' && rasterAsset && rasterStatus !== 'ready' && (
         <div className="map-legend" role="status">
           {rasterStatus === 'error'
