@@ -75,7 +75,7 @@ class AnalysisJobs {
         if (tiles.isEmpty()) throw ApiException.badRequest("Mountain has no registered DSM tiles");
         input.set("tiles", json.valueToTree(tiles));
         if (Duration.between(request.from(), request.to()).equals(Duration.ofDays(1)))
-          input.put("dailyMetadataVersion", 1);
+          input.put("dailyMetadataVersion", 1).put("dailyRasterVersion", 1);
       }
     }
     byte[] hash =

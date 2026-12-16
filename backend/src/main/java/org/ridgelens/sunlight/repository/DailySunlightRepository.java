@@ -3,6 +3,7 @@ package org.ridgelens.sunlight.repository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,7 +17,14 @@ public class DailySunlightRepository {
   private final JsonMapper json;
 
   public record Day(
-      LocalDate date, String status, String analysisId, Integer revision, JsonNode source) {}
+      LocalDate date,
+      String status,
+      String analysisId,
+      Integer revision,
+      JsonNode source,
+      JsonNode raster,
+      UUID job,
+      UUID token) {}
 
   public record Row(String id, double length, Double minutes, Double coverage) {}
 
@@ -40,7 +48,8 @@ public class DailySunlightRepository {
           SELECT md5(string_agg(id::text || ':' || source_version || ':' || ewkb, ',' ORDER BY id)) AS signature
           FROM trails
         )
-        SELECT d.day, a.analysis_id, p.revision, p.target->'daily' AS metadata,
+        SELECT d.day, a.analysis_id, p.revision, (p.target->'daily') - 'raster' AS metadata,
+          p.target->'daily'->'raster' AS raster, j.id AS job, j.token,
           CASE
             WHEN p.target->'daily' IS NULL THEN 'LEGACY'
             WHEN a.analysis_id IS DISTINCT FROM p.target->>'analysisId'
@@ -54,6 +63,11 @@ public class DailySunlightRepository {
         LEFT JOIN analysis_publications p ON p.scope=concat('SUNLIGHT/', ?, '/',
           to_char(d.start_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI"Z"'), '/',
           to_char(d.end_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI"Z"'))
+        LEFT JOIN analysis_jobs j ON j.id=CAST(p.target->>'jobId' AS uuid)
+          AND j.kind='SUNLIGHT' AND j.state='SUCCEEDED' AND j.mountain_id=a.mountain_id
+          AND j.reviewed_at IS NOT NULL
+          AND j.result->'files'->>'daily-raster/sunlight.tif'
+            = p.target->'daily'->'raster'->>'sha256'
         WHERE (CAST(? AS date) IS NULL OR d.day=?) ORDER BY d.day DESC
         """,
         (r, i) -> {
@@ -64,7 +78,12 @@ public class DailySunlightRepository {
               status,
               published ? r.getString("analysis_id") : null,
               published ? r.getObject("revision", Integer.class) : null,
-              published ? json.readTree(r.getString("metadata")) : null);
+              published ? json.readTree(r.getString("metadata")) : null,
+              published && r.getString("raster") != null
+                  ? json.readTree(r.getString("raster"))
+                  : null,
+              published ? r.getObject("job", UUID.class) : null,
+              published ? r.getObject("token", UUID.class) : null);
         },
         mountain,
         mountain,

@@ -21,6 +21,7 @@ from shapely.geometry import Point, box, shape
 from shapely.ops import transform
 
 from .ndvi_audit import inspect_asset
+from .daily_sunlight_cog import prepare as prepare_daily_sunlight_cog
 from .segment_stats import compute
 from .terrain_input import build_areas, sha256, write_json
 
@@ -237,6 +238,8 @@ def analyze(db, job, dir):
         segments, = (dir / "segments").glob("segment-sunlight-*.json")
         data = json.loads(segments.read_text())
         manifest = json.loads(sun.read_text())
+        if request.get("dailyRasterVersion") == 1:
+            prepare_daily_sunlight_cog(sun, dir / "daily-raster")
         rows = [{"segmentId": row["segment_id"], "meanSunMinutes": row["mean_sun_minutes"], "coverage": row["coverage"]}
                 for row in data["rows"] if row["window_start"] == manifest["total"]["start"] and row["window_end"] == manifest["total"]["end"]]
         report = {"analysisId": data["analysisId"], "terrainVersion": data["terrainVersion"], "rows": rows,

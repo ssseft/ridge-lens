@@ -111,6 +111,15 @@ final class DailySunlightPublication {
     }
     result.set("daylightMinutes", daylight);
     result.set("dsmSources", tiles);
+    var raster =
+        DailySunlightRasterFiles.verifiedMetadata(
+            job,
+            dir,
+            manifest,
+            java.time.LocalDate.ofInstant(
+                from.toInstant(), org.ridgelens.global.time.ServiceTime.SEOUL),
+            results);
+    if (raster != null) result.set("raster", raster);
     return result
         .put("trailSignature", report.path("trailHash").asText())
         .put("totalSha256", files.path(prefix + "total.tif").asText());

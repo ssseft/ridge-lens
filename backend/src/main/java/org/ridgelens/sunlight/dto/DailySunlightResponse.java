@@ -14,11 +14,24 @@ public record DailySunlightResponse(
     Integer publicationRevision,
     Double daylightMinutes,
     String rasterStatus,
+    Raster raster,
     JsonNode source,
     Summary summary,
     Map<String, Segment> segments) {
 
   public record DateStatus(LocalDate simulationDate, String publicationStatus) {}
+
+  public record Raster(String contentUrl, JsonNode metadata) {}
+
+  public record RasterView(
+      String mountainId,
+      LocalDate simulationDate,
+      String publicationStatus,
+      String analysisId,
+      Integer publicationRevision,
+      String rasterStatus,
+      Raster raster,
+      JsonNode source) {}
 
   public record Summary(
       int totalSegments,
