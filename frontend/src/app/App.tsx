@@ -21,6 +21,7 @@ import {
   type RankingCardKind,
 } from '../features/analysis/snapshotAnalysis';
 import { useRouteAnalysis } from '../features/analysis/routeAnalysis';
+import { EnvironmentMonitor } from '../features/monitoring/EnvironmentMonitor';
 
 import { AnalysisResults } from '../pages/analysis/AnalysisResults';
 import { TrailAnalysisPage } from '../pages/analysis/TrailAnalysisPage';
@@ -109,18 +110,21 @@ export function App() {
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
   const admin = useAdminSession();
   const [view, setView] = useState<
-    'map' | 'detail' | 'segments' | 'routes' | 'admin'
-  >('map');
+    'monitor' | 'map' | 'detail' | 'segments' | 'routes' | 'admin'
+  >('monitor');
   const [mapLayer, setMapLayer] = useState<
     'trails' | 'ndvi' | 'sunlight' | 'ranking'
   >('trails');
   const hikeTime = hikeDate && hikeHour ? `${hikeDate}T${hikeHour}:00` : '';
   const sunlight = useSunlight(selection?.id, hikeTime, publicationRevision);
   const trails = useTrails(selection);
-  const rasterAssets = useRasterAssets(selection, publicationRevision);
+  const rasterAssets = useRasterAssets(
+    view === 'monitor' ? undefined : selection,
+    publicationRevision,
+  );
   const analysis = useSnapshotAnalysis({
     api: admin.api,
-    enabled: Boolean(admin.session),
+    enabled: Boolean(admin.session) && view !== 'monitor',
     mountainId: selection?.id,
     referenceDate: hikeDate,
     hour: hikeDate ? hikeHour : '',
@@ -269,7 +273,7 @@ export function App() {
     error: '산 목록을 불러오지 못했습니다.',
     ready: mountains.length === 0 ? '등록된 산이 없습니다.' : '',
   }[list.status];
-  const toMap = () => setView('map');
+  const toMap = () => setView('monitor');
   const analysisResults = (
     <AnalysisResults
       trails={trails}
@@ -309,8 +313,28 @@ export function App() {
       onAdmin={openAdmin}
       onLogout={() => void admin.logout()}
       analysisOpen={view !== 'map'}
+      monitoringOpen={view === 'monitor'}
       loginOpen={view === 'admin' && admin.session === null}
     >
+      {view === 'monitor' && (
+        <EnvironmentMonitor
+          mountains={mountains}
+          mountain={mountain}
+          collection={collection}
+          trailMessage={trailStatus || status}
+          api={admin.api}
+          signedIn={Boolean(admin.session)}
+          sessionPending={admin.pending || admin.session === undefined}
+          onLogin={() => openAdmin('overview')}
+          onMountainChange={(id) => {
+            setSelection({ id });
+            selectTrail(undefined);
+            setReferenceId(undefined);
+            setCompareRouteIds([]);
+            setRankingCardChoice(undefined);
+          }}
+        />
+      )}
       <div className="analysis-map-view" hidden={view !== 'map'}>
         <aside className="sidebar" aria-label="산행 설정">
           <h1>산별 종합 환경 분석</h1>

@@ -1,0 +1,756 @@
+.workspace.monitoring-workspace {
+  height: 100dvh;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 7.5rem minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.monitoring-workspace .masthead {
+  min-height: 7.5rem;
+  padding-inline: clamp(1.5rem, 3vw, 4rem);
+}
+
+.monitoring-workspace .wordmark {
+  font-size: 1.75rem;
+}
+
+.monitoring-workspace .brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.monitoring-workspace .brand-symbol {
+  width: 2rem;
+  height: 2rem;
+}
+
+.monitoring-workspace .subtitle {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+}
+
+.environment-monitor {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns:
+    clamp(20rem, 17.96875vw, 28.75rem) minmax(0, 1fr)
+    clamp(22.5rem, 23.125vw, 37rem);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-canvas);
+}
+
+.monitor-controls,
+.monitor-results {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: #c3d0c9 transparent;
+  scrollbar-width: thin;
+}
+
+.monitor-controls {
+  padding: clamp(1.25rem, 1.55vw, 2.5rem);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.monitor-panel-heading {
+  margin-bottom: clamp(1.5rem, 2vh, 2rem);
+}
+
+.monitor-panel-heading > span,
+.monitor-weather header span,
+.monitor-results-heading span {
+  color: var(--color-muted);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.monitor-panel-heading h1 {
+  margin: 0.4rem 0 0;
+  font-size: clamp(1.375rem, 1.25vw, 1.75rem);
+  letter-spacing: -0.035em;
+}
+
+.monitor-control-section {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: 1.15rem;
+  border-top: 1px solid #e7ece8;
+}
+
+.monitor-control-section > label,
+.monitor-label {
+  color: #2b4038;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.monitor-control-section select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.45rem;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  font: inherit;
+}
+
+.monitor-muted,
+.monitor-inline-help {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.monitor-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0.25rem;
+  border-radius: 0.6rem;
+  background: #f0f4f1;
+}
+
+.monitor-segmented button,
+.monitor-mode-list button,
+.monitor-reset-button,
+.monitor-text-button,
+.monitor-weather-empty button,
+.monitor-state-card button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.monitor-segmented button {
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: 0.45rem;
+  color: var(--color-muted);
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.monitor-segmented button[aria-pressed='true'] {
+  color: var(--color-forest-700);
+  background: #fff;
+  box-shadow: 0 1px 3px #17372d16;
+}
+
+.monitor-period-fields,
+.monitor-date-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  color: #41564e;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.monitor-period-fields label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.monitor-period-fields .monitor-field-note {
+  grid-column: 1 / -1;
+  font-weight: 400;
+}
+
+.monitor-date-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.monitor-date-field span {
+  font-weight: 400;
+}
+
+.monitor-mode-list {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.monitor-mode-list button {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: var(--color-ink);
+  background: transparent;
+  text-align: left;
+}
+
+.monitor-mode-list button[aria-pressed='true'] {
+  border-color: #c8ded0;
+  color: var(--color-forest-700);
+  background: #f2f8f4;
+}
+
+.monitor-mode-list button span {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.monitor-mode-list button small,
+.monitor-layer-toggle small {
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+}
+
+.monitor-aoi-actions {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.monitor-text-button,
+.monitor-reset-button {
+  justify-self: start;
+  padding: 0.25rem 0;
+  border: 0;
+  color: var(--color-forest-700);
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.monitor-reset-button {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+}
+
+.monitor-layer-section {
+  padding-bottom: 1.35rem;
+}
+
+.monitor-layer-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+
+.monitor-layer-toggle span {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.monitor-layer-toggle strong {
+  font-size: 0.75rem;
+}
+
+.monitor-layer-toggle small {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.monitor-layer-toggle input {
+  width: 2.35rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  accent-color: var(--color-forest-700);
+}
+
+.monitor-inline-error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 0.75rem;
+}
+
+.monitor-weather {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid #e7ece8;
+}
+
+.monitor-weather header,
+.monitor-results-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.monitor-weather h2,
+.monitor-results-heading h2 {
+  margin: 0.2rem 0 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.025em;
+}
+
+.monitor-icon-button {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-forest-700);
+  background: #fff;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.monitor-weather-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.monitor-weather-status strong,
+.monitor-weather-status span {
+  padding: 0.2rem 0.5rem;
+  border-radius: 99px;
+  color: var(--color-forest-700);
+  background: var(--color-forest-100);
+  font-size: 0.6875rem;
+}
+
+.monitor-weather-status span {
+  color: #79511d;
+  background: #fff1d8;
+}
+
+.monitor-weather-station,
+.monitor-weather-time,
+.monitor-weather-note,
+.monitor-weather-warning {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+}
+
+.monitor-weather-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.monitor-weather-item {
+  min-width: 0;
+  padding: 0.65rem;
+  border-radius: 0.5rem;
+  background: #f5f8f6;
+}
+
+.monitor-weather-item dt,
+.monitor-weather-item small {
+  color: var(--color-muted);
+  font-size: 0.625rem;
+}
+
+.monitor-weather-item dd {
+  margin: 0.15rem 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.monitor-weather-item small {
+  display: block;
+  line-height: 1.4;
+}
+
+.monitor-weather-warning,
+.monitor-inline-error {
+  color: var(--color-warning);
+}
+
+.monitor-weather-empty p {
+  margin: 0 0 0.6rem;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.monitor-weather-empty button,
+.monitor-state-card button {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-forest-700);
+  border-radius: 0.45rem;
+  color: #fff;
+  background: var(--color-forest-700);
+}
+
+.monitor-map {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #dbe4dc;
+}
+
+.monitor-map-canvas {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.monitor-map-topline {
+  position: absolute;
+  z-index: 2;
+  top: 1.25rem;
+  left: 1.25rem;
+  display: grid;
+  gap: 0.15rem;
+  max-width: min(30rem, calc(100% - 6rem));
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.55rem;
+  background: #ffffffed;
+  box-shadow: 0 2px 8px #172d241c;
+}
+
+.monitor-map-topline strong {
+  font-size: 0.9rem;
+}
+
+.monitor-map-topline span {
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+}
+
+.monitor-map-fit,
+.monitor-refresh-button {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.45rem;
+  color: var(--color-ink);
+  background: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.monitor-map-fit {
+  position: absolute;
+  z-index: 2;
+  top: 1.25rem;
+  right: 1.25rem;
+}
+
+.monitor-map-draw-hint {
+  position: absolute;
+  z-index: 2;
+  top: 4.5rem;
+  left: 50%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 99px;
+  background: #ffffffed;
+  font-size: 0.75rem;
+  transform: translateX(-50%);
+}
+
+.monitor-map-legend {
+  position: absolute;
+  z-index: 2;
+  bottom: 1.25rem;
+  left: 1.25rem;
+  width: min(17rem, calc(100% - 2.5rem));
+  padding: 0.85rem;
+  border: 1px solid #dce5dfcc;
+  border-radius: 0.65rem;
+  background: #fffffff0;
+  box-shadow: 0 2px 8px #172d241c;
+}
+
+.monitor-map-legend strong,
+.monitor-map-legend small {
+  display: block;
+}
+
+.monitor-map-legend strong {
+  font-size: 0.75rem;
+}
+
+.monitor-map-legend small {
+  margin-top: 0.35rem;
+  color: var(--color-muted);
+  font-size: 0.625rem;
+  line-height: 1.4;
+}
+
+.monitor-legend-ramp {
+  height: 0.55rem;
+  margin-top: 0.65rem;
+  border-radius: 99px;
+}
+
+.monitor-legend-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.625rem;
+}
+
+.monitor-results {
+  padding: clamp(1.25rem, 1.55vw, 2.5rem);
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.monitor-results-heading {
+  margin-bottom: 1rem;
+}
+
+.monitor-results-heading h2 {
+  font-size: clamp(1.05rem, 1vw, 1.35rem);
+}
+
+.monitor-results-scope {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.45rem;
+  color: var(--color-forest-700);
+  background: #f1f6f2;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.monitor-primary-metric {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1.15rem;
+  border-radius: 0.7rem;
+  color: #fff;
+  background: linear-gradient(130deg, #174c3c, #24664d);
+}
+
+.monitor-primary-metric span,
+.monitor-primary-metric small {
+  color: #d6e9dc;
+  font-size: 0.6875rem;
+}
+
+.monitor-primary-metric strong {
+  font-size: clamp(1.65rem, 2vw, 2.25rem);
+  line-height: 1.15;
+}
+
+.monitor-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.monitor-summary-grid div {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.75rem;
+  border: 1px solid #e7ece8;
+  border-radius: 0.55rem;
+}
+
+.monitor-summary-grid span {
+  color: var(--color-muted);
+  font-size: 0.625rem;
+}
+
+.monitor-summary-grid strong {
+  font-size: 1rem;
+}
+
+.monitor-secondary-metrics,
+.monitor-distribution,
+.monitor-quality {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e7ece8;
+}
+
+.monitor-secondary-metrics h3,
+.monitor-distribution h3,
+.monitor-quality h3 {
+  margin: 0 0 0.65rem;
+  font-size: 0.8125rem;
+}
+
+.monitor-distribution summary {
+  color: var(--color-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monitor-secondary-metrics dl,
+.monitor-quality dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.85fr) minmax(0, 1.15fr);
+  gap: 0.5rem 0.65rem;
+  margin: 0;
+}
+
+.monitor-secondary-metrics dt,
+.monitor-quality dt {
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+}
+
+.monitor-secondary-metrics dd,
+.monitor-quality dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+.monitor-distribution-list {
+  display: grid;
+  gap: 0.55rem;
+  max-height: 16rem;
+  margin-top: 0.75rem;
+  overflow: auto;
+}
+
+.monitor-distribution-item > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.625rem;
+}
+
+.monitor-distribution-item > div span {
+  color: var(--color-muted);
+}
+
+.monitor-distribution-track {
+  display: block;
+  height: 0.35rem;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #edf1ee;
+}
+
+.monitor-distribution-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-forest-700);
+}
+
+.monitor-quality p,
+.monitor-analysis-note,
+.monitor-bottom-notice {
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+}
+
+.monitor-analysis-note {
+  margin: 0.75rem 0 0;
+}
+
+.monitor-state-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.65rem;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.monitor-state-card h3,
+.monitor-state-card p {
+  margin: 0;
+}
+
+.monitor-state-card h3 {
+  color: var(--color-ink);
+}
+
+.monitor-state-error {
+  border-color: #edc9c5;
+  color: var(--color-error);
+  background: #fff9f8;
+}
+
+.monitor-bottom-notice {
+  padding: 0.7rem;
+  border-radius: 0.45rem;
+  background: #f5f8f6;
+}
+
+.monitor-debug-message {
+  display: none;
+}
+
+@media (max-width: 65rem) {
+  .workspace.monitoring-workspace {
+    height: auto;
+    min-height: 100dvh;
+    grid-template-rows: auto auto;
+    overflow: visible;
+  }
+
+  .environment-monitor {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .monitor-controls,
+  .monitor-results {
+    overflow: visible;
+    padding: 1.25rem 1rem;
+  }
+
+  .monitor-controls {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .monitor-results {
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .monitor-map {
+    min-height: 58vh;
+  }
+
+  .monitoring-workspace .masthead {
+    min-height: auto;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 65.01rem) {
+  .monitor-controls,
+  .monitor-results {
+    padding-block: 1rem;
+  }
+
+  .monitor-panel-heading {
+    margin-bottom: 0.75rem;
+  }
+
+  .monitor-control-section {
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+}
