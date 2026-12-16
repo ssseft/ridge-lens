@@ -87,7 +87,12 @@ public class RasterRepository {
           SELECT i.provider,i.collection,i.item_id FROM mountain_stac_items mi
           JOIN stac_items i USING(provider,collection,item_id)
           WHERE mi.mountain_id=m.mountain_id
-            AND (a.version=i.item_id OR a.version LIKE i.item_id || '-%')
+            -- analysis.refresh_season hashes compact JSON [provider,collection,item_id].
+            AND CASE WHEN starts_with(a.version,'sentinel2-ndvi-v1-') THEN
+              a.tile_key=encode(sha256(convert_to(
+                '[' || to_json(i.provider)::text || ',' || to_json(i.collection)::text
+                || ',' || to_json(i.item_id)::text || ']', 'UTF8')), 'hex')
+            ELSE a.version=i.item_id OR starts_with(a.version,i.item_id || '-') END
           ORDER BY length(i.item_id) DESC LIMIT 1
         ) st ON true
         WHERE m.mountain_id=? AND a.dataset_key='NDVI'

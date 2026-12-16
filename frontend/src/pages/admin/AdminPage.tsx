@@ -3,11 +3,8 @@ import type { useAdminSession } from '../../features/auth/useAdminSession';
 import { AnalysisJobs } from '../../features/operations/AnalysisJobs';
 import { SourceFiles } from '../../features/operations/SourceFiles';
 import { FieldInspectionPage } from '../inspection/FieldInspectionPage';
-import {
-  SatellitePage,
-  satelliteViews,
-  type SatelliteView,
-} from '../satellite/SatellitePage';
+import { SatellitePage } from '../satellite/SatellitePage';
+import type { OpenImage } from '../../features/monitoring/sources';
 import { SettingsPage } from '../settings/SettingsPage';
 import { AdminDashboard } from './AdminDashboard';
 import { MountainInputs } from './MountainInputs';
@@ -32,6 +29,7 @@ export function AdminPage({
   onPageChange,
   admin,
   onBack,
+  onOpenImage,
   onMountainRegistered,
   onPublicationChanged,
 }: {
@@ -41,6 +39,7 @@ export function AdminPage({
   page: AdminSection;
   onPageChange: (page: AdminSection) => void;
   admin: ReturnType<typeof useAdminSession>;
+  onOpenImage: OpenImage;
   onBack: () => void;
   onMountainRegistered: () => void;
   onPublicationChanged: () => void;
@@ -48,7 +47,6 @@ export function AdminPage({
   const [chosenMountain, setChosenMountain] = useState<string>();
   const target = chosenMountain ?? mountain ?? '';
   const [revision, setRevision] = useState(0);
-  const [satelliteView, setSatelliteView] = useState<SatelliteView>('search');
   const { session, api, message, pending, login } = admin;
   const site = mountains.find(({ id }) => id === target);
   const selectedSegment = mountain === target ? segment : undefined;
@@ -120,12 +118,24 @@ export function AdminPage({
       </main>
     );
 
+  if (page === 'satellite')
+    return (
+      <SatellitePage
+        key={target}
+        api={api}
+        mountain={target}
+        mountains={mountains}
+        onMountainChange={setChosenMountain}
+        onOpenImage={onOpenImage}
+        onOpenJobs={() => onPageChange('jobs')}
+        onOpenPublication={() => onPageChange('publication')}
+      />
+    );
   if (page === 'settings')
     return (
       <SettingsPage
         onAnalysis={onBack}
         onCollection={() => {
-          setSatelliteView('collection');
           onPageChange('satellite');
         }}
       />
@@ -137,18 +147,8 @@ export function AdminPage({
         <>
           <header className="admin-title">
             <div>
-              <p>
-                {page === 'satellite'
-                  ? '공간 데이터 관리 / 위성영상'
-                  : `관리자 / ${pages[page]}`}
-              </p>
-              <h1>
-                {page === 'satellite'
-                  ? satelliteViews[satelliteView].title
-                  : page === 'jobs'
-                    ? '비동기 분석 작업 관리'
-                    : pages[page]}
-              </h1>
+              <p>{`관리자 / ${pages[page]}`}</p>
+              <h1>{page === 'jobs' ? '비동기 분석 작업 관리' : pages[page]}</h1>
               <p className="admin-title-description">
                 {page === 'overview'
                   ? '등록 자료와 분석 작업, 결과 공개 상태를 확인합니다.'
@@ -158,14 +158,10 @@ export function AdminPage({
                       ? '산출물을 검수하고 공개 버전과 복원 이력을 관리합니다.'
                       : page === 'sources'
                         ? '산별 등산로 및 래스터 원천자료를 등록합니다.'
-                        : satelliteViews[satelliteView].description}
+                        : ''}
               </p>
             </div>
-            {page === 'satellite' && satelliteView !== 'ndvi' && (
-              <span className="badge" data-tone="info">
-                API 미제공
-              </span>
-            )}
+
             {page === 'overview' && (
               <div className="admin-actions">
                 <button
@@ -179,7 +175,7 @@ export function AdminPage({
             )}
           </header>
           <nav className="admin-tabs" aria-label="관리자 메뉴">
-            {page === 'sources' || page === 'satellite' ? (
+            {page === 'sources' ? (
               <>
                 <button
                   type="button"
@@ -188,23 +184,9 @@ export function AdminPage({
                 >
                   원천자료 관리
                 </button>
-                {Object.entries(satelliteViews).map(([view, { label }]) => (
-                  <button
-                    key={view}
-                    type="button"
-                    aria-current={
-                      page === 'satellite' && satelliteView === view
-                        ? 'page'
-                        : undefined
-                    }
-                    onClick={() => {
-                      setSatelliteView(view as SatelliteView);
-                      onPageChange('satellite');
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+                <button type="button" onClick={() => onPageChange('satellite')}>
+                  위성영상 관리
+                </button>
               </>
             ) : (
               (['overview', 'jobs', 'publication'] as const).map((key) => (
@@ -220,24 +202,22 @@ export function AdminPage({
             )}
           </nav>
           {message && <p role="alert">{message}</p>}
-          {page !== 'jobs' &&
-            page !== 'publication' &&
-            page !== 'satellite' && (
-              <label className="admin-target">
-                대상 산{' '}
-                <select
-                  value={target}
-                  onChange={(event) => setChosenMountain(event.target.value)}
-                >
-                  <option value="">산 선택</option>
-                  {mountains.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          {page !== 'jobs' && page !== 'publication' && (
+            <label className="admin-target">
+              대상 산{' '}
+              <select
+                value={target}
+                onChange={(event) => setChosenMountain(event.target.value)}
+              >
+                <option value="">산 선택</option>
+                {mountains.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </>
       )}
       {page === 'overview' && (
@@ -282,19 +262,7 @@ export function AdminPage({
           />
         </div>
       )}
-      {page === 'satellite' && (
-        <SatellitePage
-          view={satelliteView}
-          api={api}
-          mountain={target}
-          mountains={mountains}
-          onMountainChange={setChosenMountain}
-          revision={revision}
-          onRegistered={() => setRevision((value) => value + 1)}
-          onOpenJobs={() => onPageChange('jobs')}
-          onOpenPublication={() => onPageChange('publication')}
-        />
-      )}
+
       {(page === 'jobs' || page === 'publication') && (
         <div className="admin-grid">
           <AnalysisJobs
