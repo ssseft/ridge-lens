@@ -42,7 +42,7 @@ class AnalysisPublication {
   void review(UUID id, String actor) {
     var job = jobs.get(id, true);
     scope(job);
-    examined(job, false);
+    examined(job, false, daily(job));
     db.update("UPDATE analysis_jobs SET reviewed_by=?,reviewed_at=now() WHERE id=?", actor, id);
   }
 
@@ -72,8 +72,9 @@ class AnalysisPublication {
     if (job.reviewedAt() == null) throw ApiException.conflict("Review required before publication");
     lockSeason(job);
     lock(scope, job, expected, actor);
-    var report = examined(job, true);
-    JsonNode target =
+    var checked = examined(job, true, daily(job));
+    var report = checked.report();
+    var target =
         job.kind().equals("NDVI")
             ? json.createObjectNode()
                 .put("jobId", id.toString())
@@ -84,6 +85,10 @@ class AnalysisPublication {
                 .put("jobId", id.toString())
                 .put("analysisId", report.path("analysisId").asText());
     store(job, report);
+    if (checked.daily() != null) {
+      verifyStoredDaily(job, report);
+      target.set("daily", checked.daily());
+    }
     if (job.kind().equals("NDVI")) replaceSeason(job, actor);
     activate(job, target);
     return record(scope, expected + 1, target, actor);
@@ -105,14 +110,29 @@ class AnalysisPublication {
             revision);
     if (rows.isEmpty()) throw ApiException.notFound("Publication revision not found");
     JsonNode target = rows.get(0);
-    if (target.hasNonNull("jobId"))
-      examined(jobs.get(UUID.fromString(target.path("jobId").asText()), false), false);
+    if (target.hasNonNull("jobId")) {
+      var previous = jobs.get(UUID.fromString(target.path("jobId").asText()), false);
+      var checked = examined(previous, false, target.hasNonNull("daily"));
+      if (checked.daily() != null) {
+        if (!target.path("daily").equals(checked.daily())
+            || !target.path("analysisId").equals(checked.report().path("analysisId")))
+          throw ApiException.conflict("Daily sunlight publication differs from verified files");
+        verifyStoredDaily(previous, checked.report());
+      }
+    }
     if (job.kind().equals("NDVI") && target.path("visible").asBoolean()) replaceSeason(job, actor);
     activate(job, target);
     return record(scope, expected + 1, target, actor);
   }
 
-  private JsonNode examined(AnalysisJobs.Job job, boolean finalizeFiles) {
+  private record Examined(JsonNode report, JsonNode daily) {}
+
+  private static boolean daily(AnalysisJobs.Job job) {
+    return job.kind().equals("SUNLIGHT")
+        && java.time.Duration.between(time(job, "from"), time(job, "to")).toDays() == 1;
+  }
+
+  private Examined examined(AnalysisJobs.Job job, boolean finalizeFiles, boolean daily) {
     db.execute("LOCK TABLE trail_segments IN SHARE MODE");
     Path dir = results.verify(job, false);
     JsonNode report = results.read(dir, "result.json");
@@ -131,8 +151,41 @@ class AnalysisPublication {
     if (ids.size() != report.path("rows").size() || !ids.equals(new java.util.HashSet<>(expected)))
       throw ApiException.conflict("Statistics do not cover the current trail snapshot");
     if (job.kind().equals("NDVI")) verifyRaster(job);
+    var metadata = daily ? DailySunlightPublication.verify(job, dir, report, results, json) : null;
+    if (metadata != null)
+      metadata.set(
+          "trailSourceVersions",
+          json.valueToTree(
+              db.queryForList(
+                  "SELECT DISTINCT source_version FROM trail_segments WHERE mountain_id=? ORDER BY 1",
+                  String.class,
+                  job.mountainId())));
     if (finalizeFiles) results.verify(job, true);
-    return report;
+    return new Examined(report, metadata);
+  }
+
+  private void verifyStoredDaily(AnalysisJobs.Job job, JsonNode report) {
+    int matching =
+        db.queryForObject(
+            """
+        SELECT count(*) FROM jsonb_to_recordset(CAST(? AS jsonb))
+          AS r("segmentId" bigint, "meanSunMinutes" float8, coverage float8)
+        JOIN trail_segments t ON t.id=r."segmentId" AND t.mountain_id=?
+        JOIN segment_sunlight s ON s.segment_id=t.id AND s.analysis_id=?
+          AND s.window_start=? AND s.window_end=? AND s.terrain_version=?
+          AND s.trail_signature=md5(t.source_version || ST_AsEWKB(t.geom)::text)
+          AND s.mean_sun_minutes IS NOT DISTINCT FROM r."meanSunMinutes"
+          AND s.coverage IS NOT DISTINCT FROM r.coverage
+        """,
+            Integer.class,
+            report.path("rows").toString(),
+            job.mountainId(),
+            report.path("analysisId").asText(),
+            time(job, "from"),
+            time(job, "to"),
+            report.path("terrainVersion").asText());
+    if (matching != report.path("rows").size())
+      throw ApiException.conflict("Stored daily statistics differ from verified files");
   }
 
   private void verifyRaster(AnalysisJobs.Job job) {

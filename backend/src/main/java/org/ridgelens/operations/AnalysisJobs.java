@@ -74,6 +74,8 @@ class AnalysisJobs {
                 request.mountainId());
         if (tiles.isEmpty()) throw ApiException.badRequest("Mountain has no registered DSM tiles");
         input.set("tiles", json.valueToTree(tiles));
+        if (Duration.between(request.from(), request.to()).equals(Duration.ofDays(1)))
+          input.put("dailyMetadataVersion", 1);
       }
     }
     byte[] hash =
@@ -82,6 +84,16 @@ class AnalysisJobs {
                 (request.mountainId() + "/" + request.kind() + "/" + input)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     String key = HexFormat.of().formatHex(hash);
+    if (request.kind() == OperationRequest.Kind.SUNLIGHT
+        && Duration.between(request.from(), request.to()).equals(Duration.ofDays(1))) {
+      db.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", r -> {}, key);
+      var completed =
+          db.query(
+              "SELECT id FROM analysis_jobs WHERE request_key=? AND state='SUCCEEDED' ORDER BY created_at DESC,id DESC LIMIT 1",
+              (r, i) -> r.getObject(1, UUID.class),
+              key);
+      if (!completed.isEmpty()) return completed.get(0);
+    }
     var created =
         db.query(
             """
