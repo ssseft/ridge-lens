@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -98,7 +99,20 @@ public class DailySunlightRepository {
       OffsetDateTime from,
       OffsetDateTime to,
       String analysisId,
-      String terrainVersion) {
+      String terrainVersion,
+      List<Long> selectedIds) {
+    if (selectedIds != null && selectedIds.isEmpty()) return List.of();
+    Object[] parameters =
+        selectedIds == null
+            ? new Object[] {analysisId, from, to, terrainVersion, mountain}
+            : new Object[] {
+              analysisId,
+              from,
+              to,
+              terrainVersion,
+              mountain,
+              new SqlArrayValue("bigint", selectedIds.toArray())
+            };
     return jdbc.query(
         """
         SELECT t.id::text,t.length_m,s.mean_sun_minutes,s.coverage
@@ -106,18 +120,16 @@ public class DailySunlightRepository {
         LEFT JOIN segment_sunlight s ON s.segment_id=t.id AND s.analysis_id=?
           AND s.window_start=? AND s.window_end=? AND s.terrain_version=?
           AND s.trail_signature=md5(t.source_version || ST_AsEWKB(t.geom)::text)
-        WHERE t.mountain_id=? ORDER BY t.id
-        """,
+        WHERE t.mountain_id=?
+        """
+            + (selectedIds == null ? "" : " AND t.id=ANY(?)")
+            + " ORDER BY t.id",
         (r, i) ->
             new Row(
                 r.getString(1),
                 r.getDouble(2),
                 r.getObject(3, Double.class),
                 r.getObject(4, Double.class)),
-        analysisId,
-        from,
-        to,
-        terrainVersion,
-        mountain);
+        parameters);
   }
 }

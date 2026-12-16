@@ -8,6 +8,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.ridgelens.global.error.ApiException;
 import org.ridgelens.global.time.ServiceTime;
+import org.ridgelens.trail.repository.TrailRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 class AnalysisJobs {
   private final JdbcTemplate db;
   private final JsonMapper json;
+  private final TrailRepository trails;
 
   @Transactional
   UUID request(OperationRequest request, String actor) {
@@ -141,13 +143,7 @@ class AnalysisJobs {
   }
 
   String trailHash(String mountain) {
-    return db.queryForObject(
-        """
-        SELECT md5(string_agg(id::text || ':' || source_version || ':' || ST_AsEWKB(geom)::text, ',' ORDER BY id))
-        FROM trail_segments WHERE mountain_id=?
-        """,
-        String.class,
-        mountain);
+    return trails.analysisSignature(mountain);
   }
 
   private void validateDraft(OperationRequest.Draft d) {

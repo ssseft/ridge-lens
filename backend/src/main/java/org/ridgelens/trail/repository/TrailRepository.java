@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.ridgelens.global.error.ApiException;
 import org.ridgelens.trail.dto.TrailCollectionResponse.TrailFeature;
 import org.ridgelens.trail.dto.TrailCollectionResponse.TrailProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,6 +20,42 @@ import tools.jackson.databind.json.JsonMapper;
 public class TrailRepository {
   private final JdbcTemplate jdbc;
   private final JsonMapper json;
+
+  public record Selection(long id, double lengthM) {}
+
+  public List<Selection> select(String mountainId, Long segmentId, String polygon) {
+    if (polygon != null) {
+      if (!Boolean.TRUE.equals(
+          jdbc.queryForObject(
+              "SELECT ST_IsValid(ST_GeomFromGeoJSON(?), 0)", Boolean.class, polygon)))
+        throw ApiException.badRequest("AOI polygon is invalid");
+      return jdbc.query(
+          """
+          WITH aoi AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(?), 4326) AS geom)
+          SELECT t.id,t.length_m FROM aoi JOIN trail_segments t ON t.geom && aoi.geom
+          WHERE t.mountain_id=? AND ST_Relate(t.geom, aoi.geom, '1********')
+          ORDER BY t.id
+          """,
+          (r, i) -> new Selection(r.getLong(1), r.getDouble(2)),
+          polygon,
+          mountainId);
+    }
+    String sql = "SELECT id,length_m FROM trail_segments WHERE mountain_id=?";
+    return jdbc.query(
+        sql + (segmentId == null ? " ORDER BY id" : " AND id=?"),
+        (r, i) -> new Selection(r.getLong(1), r.getDouble(2)),
+        segmentId == null ? new Object[] {mountainId} : new Object[] {mountainId, segmentId});
+  }
+
+  public String analysisSignature(String mountainId) {
+    return jdbc.queryForObject(
+        """
+        SELECT md5(string_agg(id::text || ':' || source_version || ':' || ST_AsEWKB(geom)::text, ',' ORDER BY id))
+        FROM trail_segments WHERE mountain_id=?
+        """,
+        String.class,
+        mountainId);
+  }
 
   public List<TrailFeature> find(String mountainId) {
     return jdbc.query(

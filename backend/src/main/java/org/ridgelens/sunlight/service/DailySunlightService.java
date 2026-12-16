@@ -41,6 +41,10 @@ public class DailySunlightService {
   }
 
   public DailySunlightResponse detail(String mountain, LocalDate date) {
+    return detail(mountain, date, null);
+  }
+
+  public DailySunlightResponse detail(String mountain, LocalDate date, List<Long> selectedIds) {
     var day = selectDay(mountain, date);
     var from = date.atStartOfDay(SEOUL).toOffsetDateTime();
     var to = date.plusDays(1).atStartOfDay(SEOUL).toOffsetDateTime();
@@ -48,7 +52,7 @@ public class DailySunlightService {
     return summarize(
         mountain,
         day,
-        repository.rows(mountain, from, to, day.analysisId(), terrain),
+        repository.rows(mountain, from, to, day.analysisId(), terrain, selectedIds),
         rasterView(mountain, day));
   }
 
