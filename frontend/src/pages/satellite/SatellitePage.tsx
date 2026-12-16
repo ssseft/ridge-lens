@@ -1,168 +1,499 @@
-import type { Api } from '../../features/auth/adminApi';
+import { useState, useEffect, useRef } from 'react';
+import { post, type Api } from '../../features/auth/adminApi';
 import { NdviRegistration } from '../../features/raster/NdviRegistration';
-import { MountainInputs } from '../admin/MountainInputs';
+import {
+  canMap,
+  seasonName,
+  type Season,
+  type NdviSource,
+  type OpenImage,
+  type MonitoringSources,
+} from '../../features/monitoring/sources';
+import { SceneSearch, observed, matches, type Scene } from './SceneSearch';
+import { Preview } from './Preview';
 import './satellite.css';
 
-export const satelliteViews = {
-  search: {
-    label: '위성영상 검색',
-    title: '위성영상 검색',
-    description:
-      '산별 대상 영역과 촬영 기간에 맞는 영상 후보를 확인하는 화면입니다.',
-  },
-  collection: {
-    label: '자동수집 정책 및 이력',
-    title: '위성영상 자동수집',
-    description: '산별 검색 정책과 실행 이력을 확인하는 화면입니다.',
-  },
-  ndvi: {
-    label: 'NDVI 생성 관리',
-    title: 'NDVI 생성 관리',
-    description:
-      '처리된 NDVI 자료를 등록하고 구간 분석 및 결과 검수로 연결합니다.',
-  },
+const states: Record<string, string> = {
+  PUBLISHED: '공개',
+  LEGACY: '기존 참고본',
+  VERSION_MISMATCH: '버전 불일치',
+  UNREVIEWED: '검수 대기',
+  REVIEWED_NOT_PUBLISHED: '검수 완료 · 미공개',
+  PROCESSING: '처리 중',
+  FAILED: '실패',
+  REGISTERED: '등록 · 미공개',
+  RUNNING: '분석 중',
+  QUEUED: '분석 대기',
+  CANCELLED: '취소',
+  SUCCEEDED: '분석 완료',
 };
-
-export type SatelliteView = keyof typeof satelliteViews;
-
-const workflow = [
-  ['밴드 수집', '수집 API 미제공'],
-  ['품질 검사', '등록 전에 검수 manifest 준비'],
-  ['NDVI 산출', '밴드 기반 생성 API 미제공'],
-  ['자료 등록', '검수 manifest 및 GeoTIFF'],
-  ['구간 분석', '분석 실행 후 결과 검수'],
-];
-
-export function SatellitePage({
-  view,
-  api,
-  mountain,
-  mountains,
-  onMountainChange,
-  revision,
-  onRegistered,
-  onOpenJobs,
-  onOpenPublication,
-}: {
-  view: SatelliteView;
+const seasons = Object.keys(seasonName) as Season[];
+type Job = {
+  id: string;
+  kind: string;
+  mountainId: string;
+  state: string;
+  error: string | null;
+  reviewedAt: string | null;
+  request: { asset?: { id: string } };
+};
+type Props = {
   api: Api;
   mountain: string;
   mountains: { id: string; name: string }[];
   onMountainChange: (id: string) => void;
-  revision: number;
-  onRegistered: () => void;
+  onOpenImage: OpenImage;
   onOpenJobs: () => void;
   onOpenPublication: () => void;
+};
+function quality(s: NdviSource) {
+  return s.qualityStatus === 'APPLIED'
+    ? '마스크 적용'
+    : s.qualityStatus === 'NOT_APPLIED'
+      ? '마스크 미적용'
+      : '품질 미확인';
+}
+function publication(s: NdviSource) {
+  return states[s.publicationStatus] ?? s.publicationStatus;
+}
+function SceneDetail({
+  item,
+  registered,
+  open,
+}: {
+  item: Scene;
+  registered?: NdviSource;
+  open: (asset: NdviSource) => void;
 }) {
-  const mountainField = (
-    <label className="satellite-mountain">
-      대상 산
-      <select
-        value={mountain}
-        onChange={(event) => onMountainChange(event.target.value)}
-      >
-        <option value="">산 선택</option>
-        {mountains.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-
+  const bands = ['red', 'nir', 'scl'].filter((key) => item.assets[key]?.href);
+  const cloud = item.properties['eo:cloud_cover'];
   return (
-    <div className="satellite-page">
-      {view === 'search' && (
-        <>
-          <section className="admin-panel">
-            <h2>검색 조건</h2>
-            {mountainField}
-            <p>위성영상 후보 검색 및 수집 요청 API가 제공되지 않습니다.</p>
-          </section>
-          <div className="satellite-columns">
-            <section className="admin-panel">
-              <h2>검색 결과</h2>
-              <p>후보 목록을 조회할 수 없습니다.</p>
-            </section>
-            <section className="admin-panel">
-              <h2>영상 상세</h2>
-              <div className="satellite-preview">미리보기 미제공</div>
-              <p>
-                촬영일, 구름량, 대상 영역의 자료 범위는 후보 조회가 지원되면
-                확인할 수 있습니다.
-              </p>
-            </section>
-          </div>
-        </>
+    <>
+      <h3>{item.properties.platform ?? item.collection} · 저장 후보</h3>
+      <Preview
+        key={item.id}
+        thumbnail={
+          item.assets.thumbnail?.href ?? item.assets.rendered_preview?.href
+        }
+      />
+      <dl>
+        <dt>관측일 (KST)</dt>
+        <dd>{observed(item)}</dd>
+        <dt>장면 구름량</dt>
+        <dd>{cloud == null ? '미확인' : cloud + '%'}</dd>
+        <dt>영역 유효 비율</dt>
+        <dd>품질 검사 필요</dd>
+        <dt>제공 밴드</dt>
+        <dd>{bands.join(' · ') || '미확인'}</dd>
+        <dt>범위 (WGS84)</dt>
+        <dd>
+          {item.bbox?.length === 4 && item.bbox.every(Number.isFinite)
+            ? item.bbox.map((x) => x.toFixed(4)).join(', ')
+            : '정보 없음'}
+        </dd>
+        <dt>출처</dt>
+        <dd>Earth Search / {item.collection}</dd>
+        <dt>영상 식별자</dt>
+        <dd>{item.id}</dd>
+      </dl>
+      {registered ? (
+        <button className="sat-primary" onClick={() => open(registered)}>
+          등록된 NDVI 확인
+        </button>
+      ) : (
+        <p>
+          연결된 NDVI가 없습니다. 원본 밴드 수집과 NDVI 생성은 별도 처리 절차를
+          이용하세요.
+        </p>
       )}
-      {view === 'collection' && (
-        <>
-          <section className="admin-metrics" aria-label="수집 요약">
-            {['등록 정책', '최근 수집', '품질 보류', '실패'].map((label) => (
-              <article className="admin-metric" key={label}>
-                <span>{label}</span>
-                <strong>—</strong>
-                <small>API 미제공</small>
-              </article>
-            ))}
+    </>
+  );
+}
+export function SatellitePage({
+  api,
+  mountain,
+  mountains,
+  onMountainChange,
+  onOpenImage,
+  onOpenJobs,
+  onOpenPublication,
+}: Props) {
+  const [revision, setRevision] = useState(0);
+  const [inventory, setInventory] = useState<{
+    revision: number;
+    data?: MonitoringSources;
+    jobs?: Job[];
+  }>();
+  const [year, setYear] = useState<number>();
+  const [season, setSeason] = useState<Season>();
+  const [asset, setAsset] = useState<string>();
+  const [scene, setScene] = useState<Scene>();
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+  const [message, setMessage] = useState('');
+  const [requestedAsset, setRequestedAsset] = useState<string>();
+  const detail = useRef<HTMLElement>(null);
+  const refresh = () => setRevision((r) => r + 1);
+  useEffect(() => {
+    if (!mountain) return;
+    const controller = new AbortController();
+    const init = { signal: controller.signal };
+    void Promise.allSettled([
+      api<MonitoringSources>(
+        '/api/admin/mountains/' +
+          encodeURIComponent(mountain) +
+          '/monitoring-sources',
+        init,
+      ),
+      api<Job[]>('/api/admin/jobs', init),
+    ]).then(([list, jobs]) => {
+      if (!controller.signal.aborted)
+        setInventory({
+          revision,
+          data:
+            list.status === 'fulfilled' && list.value.mountainId === mountain
+              ? list.value
+              : undefined,
+          jobs:
+            jobs.status === 'fulfilled'
+              ? jobs.value.filter(
+                  (j) => j.kind === 'NDVI' && j.mountainId === mountain,
+                )
+              : undefined,
+        });
+    });
+    return () => controller.abort();
+  }, [api, mountain, revision]);
+  const name = mountains.find((m) => m.id === mountain)?.name ?? '선택 산';
+  const current = inventory?.revision === revision ? inventory : undefined;
+  const data = current?.data;
+  const sources = data?.ndviSources ?? [];
+  const years = [...new Set(sources.map((s) => s.seasonYear))];
+  if (data)
+    years.push(
+      ...[data.defaultSeason.seasonYear, year].filter(
+        (v): v is number => v !== undefined && !years.includes(v),
+      ),
+    );
+  const selectedYear = year ?? years[0];
+  const selectedSeason =
+    season ??
+    sources.find((s) => s.seasonYear === selectedYear && canMap(s))?.season ??
+    sources.find((s) => s.seasonYear === selectedYear)?.season ??
+    data?.defaultSeason.season;
+  const group = (key: Season) =>
+    sources.filter((s) => s.season === key && s.seasonYear === selectedYear);
+  const primary = (items: NdviSource[]) => items.find(canMap) ?? items[0];
+  const items = selectedSeason ? group(selectedSeason) : [];
+  const image = asset ? items.find((s) => s.assetId === asset) : primary(items);
+  const job = image
+    ? current?.jobs?.find((j) => j.request.asset?.id === image.assetId)
+    : undefined;
+  const active = job?.state === 'RUNNING' || job?.state === 'QUEUED';
+  const retry = job?.state === 'FAILED' || job?.state === 'CANCELLED';
+  const open = (s: NdviSource) => {
+    setScene(undefined);
+    setYear(s.seasonYear);
+    setSeason(s.season);
+    setAsset(s.assetId);
+    setMessage('');
+  };
+  async function enqueue() {
+    if (!image || submitting.current || active) return;
+    submitting.current = true;
+    setRequestedAsset(image.assetId);
+    setMessage('');
+    setPending(true);
+    try {
+      if (retry && job)
+        await api('/api/admin/jobs/' + job.id + '/retry', post());
+      else
+        await api(
+          '/api/admin/jobs',
+          post({ kind: 'NDVI', mountainId: mountain, assetId: image.assetId }),
+        );
+      setMessage('분석을 요청했습니다. 새로고침으로 진행 상태를 확인하세요.');
+      refresh();
+    } catch (error) {
+      setMessage(
+        String(error).includes('(409)')
+          ? '동일 작업이 있거나 상태가 변경되었습니다. 새로고침하세요.'
+          : '요청 실패 · 작업 목록과 입력 자료를 확인한 후 다시 시도하세요.',
+      );
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
+  return (
+    <main className="admin-page satellite-page">
+      <h1>위성영상 관리</h1>
+      <p>산별 대표 관측영상을 확인하고 필요한 자료를 검색합니다.</p>
+      <div className="sat-columns">
+        <div className="sat-stack">
+          <section className="sat-panel">
+            <h2>계절별 보유 영상</h2>
+            <div className="sat-fields">
+              <label>
+                대상 산
+                <select
+                  disabled={pending || !mountains.length}
+                  value={mountain}
+                  onChange={(e) => onMountainChange(e.target.value)}
+                >
+                  {!mountain && <option value="">산 선택</option>}
+                  {mountains.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                선택 연도
+                <select
+                  value={selectedYear ?? ''}
+                  disabled={!data}
+                  onChange={(e) => {
+                    setYear(Number(e.target.value));
+                    setAsset(undefined);
+                    setScene(undefined);
+                    setMessage('');
+                  }}
+                >
+                  {[...new Set(years)]
+                    .sort((a, b) => b - a)
+                    .map((y) => (
+                      <option key={y}>{y}</option>
+                    ))}
+                </select>
+              </label>
+              <button
+                disabled={!mountain || !current || pending}
+                onClick={refresh}
+              >
+                새로고침
+              </button>
+            </div>
+            {!mountain ? (
+              <p>대상 산을 선택하세요.</p>
+            ) : !current ? (
+              <p role="status">영상을 불러오는 중…</p>
+            ) : !data ? (
+              <p role="alert">보유 영상 조회 실패 · 새로고침하세요.</p>
+            ) : (
+              <div className="sat-cards">
+                {seasons.map((key) => {
+                  const list = group(key),
+                    s = primary(list);
+                  return (
+                    <button
+                      key={key}
+                      aria-pressed={!scene && selectedSeason === key}
+                      onClick={() => {
+                        setSeason(key);
+                        setAsset(undefined);
+                        setScene(undefined);
+                        setMessage('');
+                      }}
+                    >
+                      <Preview
+                        key={s?.rasterUrl ?? key}
+                        url={s && canMap(s) ? s.rasterUrl : null}
+                        empty={s ? '미리보기 미제공' : '자료 없음'}
+                      />
+                      <strong>
+                        {seasonName[key]}{' '}
+                        {list.length > 1 && <small> · {list.length}건</small>}
+                      </strong>
+                      <span>
+                        {s
+                          ? (s.observedOn ?? '관측일 미확인')
+                          : '보유 영상 없음'}
+                      </span>
+                      <b>
+                        {s ? publication(s) + ' · ' + quality(s) : '미확보'}
+                      </b>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
-          <div className="satellite-columns">
-            <section className="admin-panel">
-              <h2>산별 수집 정책</h2>
-              {mountainField}
-              <p>수집 정책 조회·저장 및 수동 실행 API가 제공되지 않습니다.</p>
-            </section>
-            <section className="admin-panel">
-              <h2>실행 상태</h2>
-              <p>최근 실행과 다음 실행 일정을 확인할 수 없습니다.</p>
-            </section>
-          </div>
-          <section className="admin-panel">
-            <h2>수집 실행 이력</h2>
-            <p>수집 이력 API가 제공되지 않습니다.</p>
-          </section>
-        </>
-      )}
-      {view === 'ndvi' && (
-        <>
-          <section className="admin-panel">
-            <h2>처리 흐름</h2>
-            <ol className="satellite-steps">
-              {workflow.map(([label, detail], index) => (
-                <li key={label}>
-                  <small>{String(index + 1).padStart(2, '0')}</small>
-                  <strong>{label}</strong>
-                  <span>{detail}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-          <section className="admin-panel">{mountainField}</section>
-          <MountainInputs
+          <SceneSearch
             api={api}
             mountain={mountain}
-            satellite
-            revision={revision}
+            name={name}
+            sources={sources}
+            selected={scene}
+            onSelect={(item) => {
+              setScene(item);
+              if (item) detail.current?.scrollIntoView({ block: 'start' });
+            }}
           />
-          <div className="satellite-columns">
-            <NdviRegistration api={api} onRegistered={onRegistered} />
-            <section className="admin-panel satellite-publication">
-              <h2>활성 버전 적용 정책</h2>
+        </div>
+        <aside className="sat-stack">
+          <section className="sat-panel sat-detail" ref={detail}>
+            <h2>영상 상세</h2>
+            {scene ? (
+              <SceneDetail
+                item={scene}
+                registered={sources.find((s) => matches(s, scene))}
+                open={open}
+              />
+            ) : !data ? (
+              <p>보유 현황을 확인하세요.</p>
+            ) : (
+              <>
+                <h3>
+                  {name} · {selectedYear}년{' '}
+                  {selectedSeason && seasonName[selectedSeason]}
+                </h3>
+                {items.length > 1 && (
+                  <select
+                    aria-label="보유 영상"
+                    value={image?.assetId ?? ''}
+                    onChange={(e) => {
+                      setAsset(e.target.value);
+                      setMessage('');
+                    }}
+                  >
+                    {items.map((s, i) => (
+                      <option key={s.assetId} value={s.assetId}>
+                        {i + 1}. {s.observedOn} · {publication(s)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!image ? (
+                  <p>선택한 조건에 등록된 영상이 없습니다.</p>
+                ) : (
+                  <>
+                    <Preview
+                      key={image.rasterUrl ?? image.assetId}
+                      url={canMap(image) ? image.rasterUrl : null}
+                    />
+                    <dl>
+                      <dt>영상 출처</dt>
+                      <dd>
+                        {image.sourceLabel ?? image.collection ?? '미확인'}
+                      </dd>
+                      <dt>실제 관측일</dt>
+                      <dd>{image.observedOn ?? '미확인'}</dd>
+                      <dt>자료 유형</dt>
+                      <dd>NDVI · {quality(image)}</dd>
+                      <dt>공개 상태</dt>
+                      <dd>
+                        {publication(image)}{' '}
+                        {image.publicationRevision > 0 &&
+                          '· R' + image.publicationRevision}
+                      </dd>
+                    </dl>
+                    <button
+                      className="sat-primary"
+                      disabled={!canMap(image)}
+                      onClick={() => onOpenImage(mountain, image)}
+                    >
+                      환경 지도에서 확인
+                    </button>
+                    <details>
+                      <summary>분석 버전 및 원천 정보</summary>
+                      <dl>
+                        <dt>제공 기관</dt>
+                        <dd>{image.provider ?? '미확인'}</dd>
+                        <dt>컬렉션</dt>
+                        <dd>{image.collection ?? '미확인'}</dd>
+                        <dt>영상</dt>
+                        <dd>{image.itemId ?? '연결 정보 없음'}</dd>
+                        <dt>검증 구간</dt>
+                        <dd>
+                          {image.verifiedStatsCount} / {image.statsCount}
+                        </dd>
+                        <dt>알고리즘</dt>
+                        <dd>{image.algorithmVersion ?? '미확인'}</dd>
+                        <dt>원천 버전</dt>
+                        <dd>{image.sourceVersion}</dd>
+                        <dt>자료 ID</dt>
+                        <dd>{image.assetId}</dd>
+                        <dt>공개 분석 ID</dt>
+                        <dd>{image.analysisId ?? '없음'}</dd>
+                        <dt>설정 해시</dt>
+                        <dd>{image.configHash ?? '없음'}</dd>
+                      </dl>
+                    </details>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+          <section className="sat-panel">
+            <h2>분석 적용 과정</h2>
+            <dl>
+              <dt>01 영상 확보</dt>
+              <dd>
+                {scene ? '후보 정보 저장' : image ? 'NDVI 등록 완료' : '미선택'}
+              </dd>
+              <dt>02 품질 확인</dt>
+              <dd>{!scene && image ? quality(image) : '유효 픽셀 · 구름'}</dd>
+              <dt>03 식생지수 산출</dt>
+              <dd>NDVI</dd>
+              <dt>04 분석 적용</dt>
+              <dd>검수 후 공개</dd>
+            </dl>
+            {!scene && image && (
+              <>
+                {!current?.jobs ? (
+                  <p role="alert">작업 목록 조회 실패</p>
+                ) : job ? (
+                  <p>
+                    최근 구간 분석 · {states[job.state] ?? job.state}{' '}
+                    {job.state === 'SUCCEEDED' &&
+                      (job.reviewedAt ? '· 검수 완료' : '· 검수 대기')}
+                  </p>
+                ) : (
+                  <p>최근 100건에 해당 분석 작업 없음</p>
+                )}
+                {job?.error && <p role="alert">{job.error}</p>}
+                {current?.jobs &&
+                  (retry ||
+                    (!job &&
+                      ['REGISTERED', 'LEGACY', 'VERSION_MISMATCH'].includes(
+                        image.publicationStatus,
+                      ))) && (
+                    <button disabled={pending} onClick={() => void enqueue()}>
+                      {pending
+                        ? '요청 중…'
+                        : retry
+                          ? '구간 분석 재시도'
+                          : 'NDVI 구간 분석 요청'}
+                    </button>
+                  )}
+                {message && requestedAsset === image.assetId && (
+                  <p role="status">{message}</p>
+                )}
+              </>
+            )}
+            <details>
+              <summary>원본 수집 및 NDVI 등록</summary>
               <p>
-                등록 후 구간 통계를 산출하고, 결과 검수를 거쳐 공개 버전을
-                적용합니다.
+                검색으로 저장한 후보 중 같은 산과 계절의 적색·근적외선·품질
+                밴드를 기존 수동 도구(analysis.refresh_season)로 수집하고 NDVI를
+                생성합니다. 승인된 영역 품질 기준을 적용하세요. 이미 처리한
+                자료는 아래에서 등록할 수 있습니다.
               </p>
-              <button type="button" onClick={onOpenJobs}>
-                분석 작업 관리
-              </button>
-              <button type="button" onClick={onOpenPublication}>
-                결과 검수
-              </button>
-            </section>
-          </div>
-        </>
-      )}
-    </div>
+              <NdviRegistration
+                api={api}
+                mountain={mountain}
+                onRegistered={refresh}
+              />
+            </details>
+            <div className="sat-actions">
+              <button onClick={onOpenJobs}>작업 관리</button>
+              <button onClick={onOpenPublication}>결과 검수</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
   );
 }

@@ -22,6 +22,7 @@ import {
 } from '../features/analysis/snapshotAnalysis';
 import { useRouteAnalysis } from '../features/analysis/routeAnalysis';
 import { EnvironmentMonitor } from '../features/monitoring/EnvironmentMonitor';
+import type { NdviSource } from '../features/monitoring/sources';
 
 import { AnalysisResults } from '../pages/analysis/AnalysisResults';
 import { TrailAnalysisPage } from '../pages/analysis/TrailAnalysisPage';
@@ -90,6 +91,7 @@ function TrailDetails({
 }
 
 export function App() {
+  const [initialImage, setInitialImage] = useState<NdviSource>();
   const [list, setList] = useState<MountainList>({ status: 'loading' });
   const [mountainRevision, setMountainRevision] = useState(0);
   const [publicationRevision, setPublicationRevision] = useState(0);
@@ -273,7 +275,10 @@ export function App() {
     error: '산 목록을 불러오지 못했습니다.',
     ready: mountains.length === 0 ? '등록된 산이 없습니다.' : '',
   }[list.status];
-  const toMap = () => setView('monitor');
+  const toMap = () => {
+    setInitialImage(undefined);
+    setView('monitor');
+  };
   const analysisResults = (
     <AnalysisResults
       trails={trails}
@@ -318,6 +323,7 @@ export function App() {
     >
       {view === 'monitor' && (
         <EnvironmentMonitor
+          initialImage={initialImage}
           mountains={mountains}
           mountain={mountain}
           collection={collection}
@@ -955,6 +961,15 @@ export function App() {
       )}
       {view === 'admin' && (
         <AdminPage
+          onOpenImage={(id, source) => {
+            setSelection({ id });
+            selectTrail(undefined);
+            setReferenceId(undefined);
+            setCompareRouteIds([]);
+            setRankingCardChoice(undefined);
+            setInitialImage(source);
+            setView('monitor');
+          }}
           mountains={mountains}
           mountain={mountain?.id}
           segment={selectedTrail?.id}

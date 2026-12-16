@@ -35,30 +35,12 @@ type Mountain = {
   latitude: number;
 };
 
-type NdviSource = {
-  assetId: string;
-  season: Season;
-  seasonYear: number;
-  observedOn: string | null;
-  sourceVersion: string;
-  sha256: string;
-  qualityStatus: string;
-  publicationStatus: string;
-  publicationRevision: number;
-  analysisId: string | null;
-  algorithmVersion: string | null;
-  configHash: string | null;
-  rasterUrl: string | null;
-};
-
-type MonitoringSources = {
-  mountainId: string;
-  defaultSeason: { season: Season; seasonYear: number };
-  defaultNdviAssetId: string | null;
-  suggestedSunlightDate: string | null;
-  ndviSources: NdviSource[];
-  sunlightDates: { simulationDate: string; publicationStatus: string }[];
-};
+import {
+  seasonName,
+  type Season,
+  type MonitoringSources,
+  type NdviSource,
+} from './sources';
 
 type Metric = {
   lengthWeightedMean: number | null;
@@ -178,7 +160,6 @@ type Weather = {
 type Geometry = { type: 'Polygon'; coordinates: number[][][] };
 type Scope = 'ALL' | 'SEGMENT' | 'AOI';
 type Indicator = 'ndvi' | 'sunlight';
-type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 type LoadState<T> =
   | { mountainId: string; requestKey: string; status: 'error'; message: string }
   | { mountainId: string; requestKey: string; status: 'ready'; value: T };
@@ -198,13 +179,6 @@ const seasons: { value: Season; label: string }[] = [
   { value: 'autumn', label: '가을' },
   { value: 'winter', label: '겨울' },
 ];
-
-const seasonName: Record<Season, string> = {
-  spring: '봄',
-  summer: '여름',
-  autumn: '가을',
-  winter: '겨울',
-};
 
 const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 const sunlightColors = ['#59428e', '#a05b36', '#e09b22', '#f6cc45'];
@@ -805,6 +779,7 @@ function qualityLabel(value: string | null | undefined) {
 }
 
 export function EnvironmentMonitor({
+  initialImage,
   mountains,
   mountain,
   collection,
@@ -815,6 +790,7 @@ export function EnvironmentMonitor({
   onLogin,
   onMountainChange,
 }: {
+  initialImage?: NdviSource;
   mountains: Mountain[];
   mountain: Mountain | undefined;
   collection: TrailCollection | undefined;
@@ -827,13 +803,18 @@ export function EnvironmentMonitor({
 }) {
   const [scope, setScope] = useState<Scope>('ALL');
   const [indicator, setIndicator] = useState<Indicator>('ndvi');
-  const [chosenSeason, setChosenSeason] = useState<Season>();
-  const [chosenYear, setChosenYear] = useState<number>();
+  const [pinned, setPinned] = useState(initialImage);
+  const [chosenSeason, setChosenSeason] = useState<Season | undefined>(
+    initialImage?.season,
+  );
+  const [chosenYear, setChosenYear] = useState<number | undefined>(
+    initialImage?.seasonYear,
+  );
   const [chosenDate, setChosenDate] = useState<string | null>();
   const [selectedSegment, setSelectedSegment] = useState<string>();
   const [aoi, setAoi] = useState<Geometry>();
   const [drawing, setDrawing] = useState(false);
-  const [ndviVisible, setNdviVisible] = useState(false);
+  const [ndviVisible, setNdviVisible] = useState(Boolean(initialImage));
   const [sunlightVisible, setSunlightVisible] = useState(false);
   const [ndviRasterStatus, setNdviRasterStatus] = useState<
     'ready' | 'error' | 'loading'
@@ -929,10 +910,20 @@ export function EnvironmentMonitor({
   const matchingDefaultSource = publishedSources.find(
     (source) => source.assetId === sources?.defaultNdviAssetId,
   );
-  const ndviForSelection =
-    matchingDefaultSource &&
-    matchingDefaultSource.season === season &&
-    matchingDefaultSource.seasonYear === year
+  const ndviForSelection = pinned
+    ? publishedSources.find(
+        (source) =>
+          source.assetId === pinned.assetId &&
+          source.season === season &&
+          source.seasonYear === year &&
+          source.publicationRevision === pinned.publicationRevision &&
+          source.analysisId === pinned.analysisId &&
+          source.sha256 === pinned.sha256 &&
+          source.sourceVersion === pinned.sourceVersion,
+      )
+    : matchingDefaultSource &&
+        matchingDefaultSource.season === season &&
+        matchingDefaultSource.seasonYear === year
       ? matchingDefaultSource
       : publishedSources
           .filter(
@@ -1139,7 +1130,20 @@ export function EnvironmentMonitor({
     collection &&
     analysis.trailSourceVersion === collection.sourceVersion,
   );
-  const displayAnalysis = sourceVersionMatches ? analysis : undefined;
+  const staleImage =
+    pinned &&
+    sources &&
+    (!ndviForSelection ||
+      (analysis &&
+        (analysis.ndviSource?.assetId !== pinned.assetId ||
+          analysis.ndviSource?.analysisId !== pinned.analysisId ||
+          analysis.ndviSource?.publicationRevision !==
+            pinned.publicationRevision ||
+          analysis.ndviSource?.sha256 !== pinned.sha256 ||
+          analysis.ndviSource?.sourceVersion !== pinned.sourceVersion ||
+          analysis.ndviSource?.status !== 'READY')));
+  const displayAnalysis =
+    sourceVersionMatches && !staleImage ? analysis : undefined;
   const highlightedIds = displayAnalysis?.segmentIds ?? [];
   const activeMetric =
     indicator === 'ndvi' ? displayAnalysis?.ndvi : displayAnalysis?.sunlight;
@@ -1258,6 +1262,7 @@ export function EnvironmentMonitor({
               setSelectedSegment(undefined);
               setAoi(undefined);
               setDrawing(false);
+              setPinned(undefined);
               setChosenSeason(undefined);
               setChosenYear(undefined);
               setChosenDate(undefined);
@@ -1311,9 +1316,10 @@ export function EnvironmentMonitor({
                 <select
                   aria-label="NDVI 연도"
                   value={year ?? ''}
-                  onChange={(event) =>
-                    setChosenYear(Number(event.target.value))
-                  }
+                  onChange={(event) => {
+                    setPinned(undefined);
+                    setChosenYear(Number(event.target.value));
+                  }}
                   disabled={sourcesLoading || sourcesError}
                 >
                   {yearOptions.map((value) => (
@@ -1329,6 +1335,7 @@ export function EnvironmentMonitor({
                   aria-label="NDVI 계절"
                   value={season ?? ''}
                   onChange={(event) => {
+                    setPinned(undefined);
                     if (isSeason(event.target.value))
                       setChosenSeason(event.target.value);
                   }}
@@ -1488,7 +1495,7 @@ export function EnvironmentMonitor({
               aria-label="일조시간 래스터 표시"
             />
           </label>
-          {ndviVisible && ndviRasterStatus === 'error' && (
+          {ndviRaster && ndviVisible && ndviRasterStatus === 'error' && (
             <p className="monitor-inline-error">
               NDVI 래스터를 불러오지 못했습니다.
             </p>
@@ -1613,7 +1620,7 @@ export function EnvironmentMonitor({
           null
         }
         ndviRaster={ndviRaster}
-        ndviVisible={ndviVisible}
+        ndviVisible={ndviVisible && !!ndviRaster}
         ndviRasterStatus={ndviRasterStatus}
         sunlightRaster={sunlightRaster}
         sunlightVisible={sunlightVisible}
@@ -1687,6 +1694,11 @@ export function EnvironmentMonitor({
             >
               다시 시도
             </button>
+          </div>
+        ) : staleImage ? (
+          <div className="monitor-state-card monitor-state-error" role="alert">
+            선택한 영상의 공개 버전이 변경되었거나 사용할 수 없습니다. 위성영상
+            관리에서 다시 선택하세요.
           </div>
         ) : !requestInput && scope === 'SEGMENT' ? (
           <div className="monitor-state-card">
