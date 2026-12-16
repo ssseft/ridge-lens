@@ -122,10 +122,15 @@ def main():
     boundaries = sorted(set(boundaries))
     total_sun, total_valid = np.zeros(z.shape), np.zeros(z.shape)
     buckets = []
+    daylight_minutes = 0.0
     max_direction_error = 0.0
     for index, (left, right) in enumerate(zip(boundaries, boundaries[1:])):
         midpoints, durations = make_steps(left, right, args.step_minutes)
         angles = solar_angles(midpoints, lat, lon, altitude).to_numpy()
+        daylight_minutes += math.fsum(
+            duration for (_, elevation, _), duration in zip(angles, durations, strict=True)
+            if elevation > 0
+        )
         for corner_lon, corner_lat in t["corners"]:
             corner = solar_angles(midpoints, corner_lat, corner_lon, altitude).to_numpy()
             az_diff = np.radians(corner[:, 0] - angles[:, 0])
@@ -147,6 +152,7 @@ def main():
     requested = (end - start).total_seconds() / 60
     save_result(out / "total.tif", total_sun, total_valid, requested, t)
     write_json(manifest, {**config, "analysisId": analysis_id, "windows": buckets,
+                          "daylightMinutes": daylight_minutes,
                           "terrainManifestSha256": sha256(args.terrain_manifest),
                           "maxSolarDirectionDifferenceDeg": max_direction_error,
                           "maxAllowedSolarDirectionDifferenceDeg": 0.5,
