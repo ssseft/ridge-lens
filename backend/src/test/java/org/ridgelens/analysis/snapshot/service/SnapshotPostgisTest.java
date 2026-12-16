@@ -73,13 +73,17 @@ class SnapshotPostgisTest {
     var json = JsonMapper.builder().build();
     repository = new AnalysisSnapshotRepository(jdbc, json);
     rankings = new AnalysisSnapshotRankingService(repository, json);
+    var mountains = new MountainService(new MountainRepository(jdbc));
     service =
         new AnalysisSnapshotService(
             repository,
             rankings,
-            new MountainService(new MountainRepository(jdbc)),
+            mountains,
             null,
-            new WeatherService(new WeatherRepository(jdbc)),
+            new WeatherService(
+                new WeatherRepository(jdbc),
+                mountains,
+                Clock.fixed(NOW.toInstant(), ZoneOffset.UTC)),
             json,
             Clock.fixed(NOW.toInstant(), ZoneOffset.UTC),
             manager);

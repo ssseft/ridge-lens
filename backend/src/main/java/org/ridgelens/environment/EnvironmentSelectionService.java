@@ -56,10 +56,20 @@ class EnvironmentSelectionService {
             ? null
             : ndvi.selectionSource(
                 mountain, request.ndviAssetId(), trails.analysisSignature(mountain));
-    String ndviStatus =
+    boolean seasonMismatch =
         ndviSource != null
-            ? ndviSource.status()
-            : request.ndviAssetId() == null ? "NOT_REQUESTED" : "UNAVAILABLE";
+            && ((request.ndviSeason() != null && !request.ndviSeason().equals(ndviSource.season()))
+                || (request.ndviSeasonYear() != null
+                    && request.ndviSeasonYear() != ndviSource.seasonYear()));
+    if (seasonMismatch) ndviSource = null;
+    String ndviStatus =
+        seasonMismatch
+            ? "SEASON_MISMATCH"
+            : ndviSource != null
+                ? ndviSource.status()
+                : request.ndviAssetId() == null
+                    ? request.ndviSeason() == null ? "NOT_REQUESTED" : "UNAVAILABLE"
+                    : "UNAVAILABLE";
     var daily =
         request.simulationDate() == null
             ? null
@@ -117,6 +127,14 @@ class EnvironmentSelectionService {
     if (request.simulationDate() != null
         && (request.simulationDate().getYear() < 1 || request.simulationDate().getYear() > 9999))
       throw ApiException.badRequest("Invalid simulation date");
+    if (request.ndviSeason() != null
+        && !List.of("spring", "summer", "autumn", "winter").contains(request.ndviSeason()))
+      throw ApiException.badRequest("Invalid NDVI season");
+    if ((request.ndviSeason() == null) != (request.ndviSeasonYear() == null))
+      throw ApiException.badRequest("NDVI season and season year must be selected together");
+    if (request.ndviSeasonYear() != null
+        && (request.ndviSeasonYear() < 1 || request.ndviSeasonYear() > 9999))
+      throw ApiException.badRequest("Invalid NDVI season year");
   }
 
   private static long segmentId(JsonNode id) {
@@ -202,6 +220,8 @@ class EnvironmentSelectionService {
             mountain,
             trailVersion,
             Objects.toString(request.ndviAssetId(), ""),
+            Objects.toString(request.ndviSeason(), ""),
+            Objects.toString(request.ndviSeasonYear(), ""),
             ndviStatus,
             ndvi == null ? "" : Integer.toString(ndvi.publicationRevision()),
             ndvi == null ? "" : Objects.toString(ndvi.algorithmVersion(), ""),

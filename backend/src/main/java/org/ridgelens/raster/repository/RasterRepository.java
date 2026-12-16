@@ -14,6 +14,109 @@ import org.springframework.stereotype.Repository;
 public class RasterRepository {
   private final JdbcTemplate jdbc;
 
+  public record MonitoringSource(
+      UUID assetId,
+      LocalDate observedOn,
+      String season,
+      int seasonYear,
+      String sourceVersion,
+      String sha256,
+      String sourceLabel,
+      String qualityStatus,
+      String publicationStatus,
+      int publicationRevision,
+      UUID analysisId,
+      String algorithmVersion,
+      String configHash,
+      long statsCount,
+      long verifiedStatsCount,
+      long unknownStatsCount,
+      String provider,
+      String collection,
+      String itemId) {}
+
+  public List<MonitoringSource> monitoringSources(String mountainId) {
+    return jdbc.query(
+        """
+        SELECT a.asset_id,a.observed_on,m.season,m.season_year,a.version AS source_version,
+          trim(a.sha256) AS sha256,a.source_label,a.quality_status,coalesce(p.revision,0) AS revision,
+          CAST(p.target->>'jobId' AS uuid) AS analysis_id,v.algorithm_version,
+          trim(v.config_hash) AS config_hash,coalesce(stats.stats_count,0) AS stats_count,
+          coalesce(stats.verified_count,0) AS verified_count,
+          coalesce(stats.unknown_count,0) AS unknown_count,
+          st.provider,st.collection,st.item_id,
+          CASE
+            WHEN m.published AND p.revision IS NULL THEN 'LEGACY'
+            WHEN m.published AND p.target->>'visible'='true'
+              AND j.reviewed_at IS NOT NULL AND upper(a.quality_status)='APPLIED'
+              AND j.request->>'trailHash'=trails.signature
+              AND j.request->'asset'->>'sha256'=trim(a.sha256)
+              AND v.algorithm_version=p.target->>'version'
+              AND trim(v.config_hash)=p.target->>'config' THEN 'PUBLISHED'
+            WHEN m.published THEN 'VERSION_MISMATCH'
+            WHEN j.state='SUCCEEDED' AND j.reviewed_at IS NULL THEN 'UNREVIEWED'
+            WHEN j.state='SUCCEEDED' AND j.reviewed_at IS NOT NULL THEN 'REVIEWED_NOT_PUBLISHED'
+            WHEN j.state IN ('QUEUED','RUNNING') THEN 'PROCESSING'
+            WHEN j.state='FAILED' THEN 'FAILED'
+            ELSE 'REGISTERED'
+          END AS publication_status
+        FROM mountain_raster_assets m
+        JOIN raster_assets a USING(asset_id)
+        LEFT JOIN analysis_publications p
+          ON p.scope='NDVI/' || m.mountain_id || '/' || m.asset_id
+        LEFT JOIN analysis_jobs j ON j.id::text=p.target->>'jobId'
+          AND j.kind='NDVI' AND j.state='SUCCEEDED' AND j.mountain_id=m.mountain_id
+          AND j.request->'asset'->>'id'=m.asset_id::text
+        LEFT JOIN active_segment_ndvi v
+          ON v.mountain_id=m.mountain_id AND v.asset_id=m.asset_id
+        LEFT JOIN LATERAL (
+          SELECT md5(string_agg(t.id::text || ':' || t.source_version || ':'
+            || ST_AsEWKB(t.geom)::text, ',' ORDER BY t.id)) AS signature
+          FROM trail_segments t WHERE t.mountain_id=m.mountain_id
+        ) trails ON true
+        LEFT JOIN LATERAL (
+          SELECT count(*) AS stats_count,
+                 count(*) FILTER (WHERE s.quality_mask_status='verified'
+                   AND s.mean_status='verified') AS verified_count,
+                 count(*) FILTER (WHERE s.quality_mask_status='unknown') AS unknown_count
+          FROM segment_ndvi_stats s JOIN trail_segments t ON t.id=s.segment_id
+          WHERE t.mountain_id=m.mountain_id AND s.asset_id=m.asset_id
+            AND s.algorithm_version=v.algorithm_version AND s.config_hash=v.config_hash
+        ) stats ON true
+        LEFT JOIN LATERAL (
+          SELECT i.provider,i.collection,i.item_id FROM mountain_stac_items mi
+          JOIN stac_items i USING(provider,collection,item_id)
+          WHERE mi.mountain_id=m.mountain_id
+            AND (a.version=i.item_id OR a.version LIKE i.item_id || '-%')
+          ORDER BY length(i.item_id) DESC LIMIT 1
+        ) st ON true
+        WHERE m.mountain_id=? AND a.dataset_key='NDVI'
+        ORDER BY m.season_year DESC,m.season,a.observed_on DESC,a.asset_id
+        """,
+        (r, i) ->
+            new MonitoringSource(
+                r.getObject("asset_id", UUID.class),
+                r.getObject("observed_on", LocalDate.class),
+                r.getString("season"),
+                r.getInt("season_year"),
+                r.getString("source_version"),
+                r.getString("sha256"),
+                r.getString("source_label"),
+                r.getString("quality_status"),
+                r.getString("publication_status"),
+                r.getInt("revision"),
+                r.getObject("analysis_id", UUID.class),
+                r.getString("algorithm_version"),
+                r.getString("config_hash"),
+                r.getLong("stats_count"),
+                r.getLong("verified_count"),
+                r.getLong("unknown_count"),
+                r.getString("provider"),
+                r.getString("collection"),
+                r.getString("item_id")),
+        mountainId);
+  }
+
   public List<String> previousChecksums(String dataset, String version, String tile) {
     return jdbc.query(
         "SELECT sha256 FROM raster_assets WHERE dataset_key=? AND version=? AND tile_key=?",
