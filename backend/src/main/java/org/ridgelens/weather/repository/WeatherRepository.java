@@ -82,6 +82,39 @@ public class WeatherRepository {
         forecastAttempt);
   }
 
+  public List<WeatherReadingResponse> latestObservations(String station, OffsetDateTime asOf) {
+    return jdbc.query(
+        """
+        SELECT id,element,issued_at,valid_at,collected_at,value,unit,duration_minutes,status,
+               CASE WHEN status='range' THEN raw_record::jsonb->>'fcstValue' END AS range_label
+        FROM (
+          SELECT DISTINCT ON (element) id,element,issued_at,valid_at,collected_at,value,unit,
+                 duration_minutes,status,raw_record
+          FROM weather_sample
+          WHERE provider='KMA' AND kind='observation' AND source_code=?
+            AND issued_at<=? AND valid_at<=? AND collected_at<=?
+          ORDER BY element,valid_at DESC,collected_at DESC,id DESC
+        ) latest
+        ORDER BY element
+        """,
+        (row, i) ->
+            new WeatherReadingResponse(
+                row.getString("id"),
+                row.getString("element"),
+                row.getObject("issued_at", OffsetDateTime.class),
+                row.getObject("valid_at", OffsetDateTime.class),
+                row.getObject("collected_at", OffsetDateTime.class),
+                row.getObject("value", Double.class),
+                row.getString("unit"),
+                row.getInt("duration_minutes"),
+                row.getString("status"),
+                row.getString("range_label")),
+        station,
+        asOf,
+        asOf,
+        asOf);
+  }
+
   private WeatherSnapshot.Attempt latestAttempt(String kind, String code, OffsetDateTime asOf) {
     return jdbc.query(
         """
@@ -96,6 +129,10 @@ public class WeatherRepository {
         kind,
         code,
         asOf);
+  }
+
+  public WeatherSnapshot.Attempt latestObservationAttempt(String station, OffsetDateTime asOf) {
+    return latestAttempt("observation", station, asOf);
   }
 
   private static boolean failed(WeatherSnapshot.Attempt attempt) {

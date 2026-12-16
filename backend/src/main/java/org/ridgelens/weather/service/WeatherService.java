@@ -1,10 +1,17 @@
 package org.ridgelens.weather.service;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.ridgelens.mountain.service.MountainService;
+import org.ridgelens.weather.dto.LatestWeatherResponse;
 import org.ridgelens.weather.dto.WeatherReadingResponse;
 import org.ridgelens.weather.dto.WeatherResponse;
 import org.ridgelens.weather.dto.WeatherResponse.Measure;
@@ -16,6 +23,119 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WeatherService {
   private final WeatherRepository store;
+  private final MountainService mountains;
+  private final Clock clock;
+
+  public LatestWeatherResponse latest(String mountainId) {
+    mountains.requireMountain(mountainId);
+    OffsetDateTime asOf = OffsetDateTime.now(clock);
+    var source = store.source(mountainId);
+    var station =
+        source.stationId() == null
+            ? null
+            : new LatestWeatherResponse.Station(
+                source.stationId(),
+                source.stationName(),
+                source.elevationM(),
+                source.distanceM(),
+                source.overridden(),
+                source.selectionReason());
+    var attempt =
+        source.stationId() == null
+            ? null
+            : store.latestObservationAttempt(source.stationId().toString(), asOf);
+    var readings =
+        source.stationId() == null
+            ? List.<WeatherReadingResponse>of()
+            : store.latestObservations(source.stationId().toString(), asOf);
+    List<String> supported = List.of("temperature", "rain", "fresh_snow", "snow_depth");
+    Map<String, WeatherReadingResponse> byElement =
+        readings.stream()
+            .collect(Collectors.toMap(WeatherReadingResponse::element, Function.identity()));
+    var elements =
+        supported.stream()
+            .map(
+                name -> {
+                  var row = byElement.get(name);
+                  if (row == null)
+                    return new LatestWeatherResponse.Element(
+                        name,
+                        null,
+                        unit(name),
+                        "NO_SAMPLE",
+                        null,
+                        null,
+                        0,
+                        null,
+                        null,
+                        "UNASSESSED",
+                        null);
+                  long age = Math.max(0, Duration.between(row.validAt(), asOf).toMinutes());
+                  return new LatestWeatherResponse.Element(
+                      row.element(),
+                      row.value(),
+                      row.unit(),
+                      row.status(),
+                      row.validAt(),
+                      row.collectedAt(),
+                      row.durationMinutes(),
+                      row.durationMinutes() == 0
+                          ? null
+                          : row.validAt().minusMinutes(row.durationMinutes()),
+                      age,
+                      WeatherFreshnessPolicy.classify(row.validAt(), asOf),
+                      row.rangeLabel());
+                })
+            .toList();
+    var latest =
+        readings.stream()
+            .map(WeatherReadingResponse::validAt)
+            .max(OffsetDateTime::compareTo)
+            .orElse(null);
+    boolean anyValue = readings.stream().anyMatch(row -> row.value() != null);
+    var freshnessStates =
+        elements.stream()
+            .map(LatestWeatherResponse.Element::freshnessStatus)
+            .filter(status -> !status.equals("UNASSESSED"))
+            .distinct()
+            .toList();
+    String freshnessStatus =
+        freshnessStates.isEmpty()
+            ? "UNASSESSED"
+            : freshnessStates.size() == 1 ? freshnessStates.get(0) : "MIXED";
+    String status =
+        station == null
+            ? "NOT_MAPPED"
+            : anyValue
+                ? readings.stream().anyMatch(row -> row.value() == null) ? "PARTIAL" : "AVAILABLE"
+                : readings.isEmpty()
+                    ? attempt != null && !List.of("ok", "no_data").contains(attempt.status())
+                        ? "COLLECTION_FAILED"
+                        : "NOT_AVAILABLE"
+                    : "NO_VALID_VALUES";
+    return new LatestWeatherResponse(
+        mountainId,
+        "KMA",
+        status,
+        freshnessStatus,
+        asOf,
+        station,
+        latest,
+        latest == null ? null : Math.max(0, Duration.between(latest, asOf).toMinutes()),
+        attempt == null
+            ? null
+            : new LatestWeatherResponse.Attempt(attempt.status(), attempt.attemptedAt()),
+        supported,
+        elements);
+  }
+
+  private static String unit(String element) {
+    return switch (element) {
+      case "temperature" -> "°C";
+      case "rain" -> "mm";
+      default -> "cm";
+    };
+  }
 
   public WeatherSnapshot snapshot(String mountainId, OffsetDateTime asOf, boolean explicitAsOf) {
     return store.snapshot(mountainId, asOf, explicitAsOf);

@@ -19,6 +19,7 @@ public class NdviRepository {
       LocalDate observedOn,
       String sourceVersion,
       String sha256,
+      UUID analysisId,
       String season,
       int seasonYear,
       int publicationRevision,
@@ -33,7 +34,8 @@ public class NdviRepository {
   public PublishedSource selectionSource(String mountain, UUID asset, String trailSignature) {
     return jdbc.query(
         """
-        SELECT a.asset_id,a.observed_on,a.version,trim(a.sha256) AS sha256,m.season,m.season_year,
+        SELECT a.asset_id,a.observed_on,a.version,trim(a.sha256) AS sha256,
+               CAST(p.target->>'jobId' AS uuid) AS analysis_id,m.season,m.season_year,
                coalesce(p.revision,0) AS revision,v.algorithm_version,trim(v.config_hash) AS config_hash,
                a.quality_status,CASE
                  WHEN j.id IS NULL THEN 'REFERENCE_ONLY'
@@ -60,6 +62,7 @@ public class NdviRepository {
                     rows.getObject("observed_on", LocalDate.class),
                     rows.getString("version"),
                     rows.getString("sha256"),
+                    rows.getObject("analysis_id", UUID.class),
                     rows.getString("season"),
                     rows.getInt("season_year"),
                     rows.getInt("revision"),

@@ -3,10 +3,10 @@ package org.ridgelens.analysis.snapshot.service;
 import java.time.LocalDate;
 import org.ridgelens.global.error.ApiException;
 
-final class SeasonCalendar {
+public final class SeasonCalendar {
   private SeasonCalendar() {}
 
-  static SeasonContext forDate(LocalDate date, String requestedSeason) {
+  public static SeasonContext forDate(LocalDate date, String requestedSeason) {
     String season = requestedSeason == null ? seasonAt(date) : requestedSeason;
     if (!java.util.Set.of("spring", "summer", "autumn", "winter").contains(season))
       throw ApiException.badRequest("Invalid season");
@@ -14,7 +14,7 @@ final class SeasonCalendar {
     return new SeasonContext(season, year);
   }
 
-  static SeasonContext forCurrentDate(java.time.Clock clock) {
+  public static SeasonContext forCurrentDate(java.time.Clock clock) {
     LocalDate today = LocalDate.now(clock.withZone(org.ridgelens.global.time.ServiceTime.SEOUL));
     return forDate(today, null);
   }
@@ -28,5 +28,5 @@ final class SeasonCalendar {
     };
   }
 
-  record SeasonContext(String season, int seasonYear) {}
+  public record SeasonContext(String season, int seasonYear) {}
 }

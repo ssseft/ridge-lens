@@ -10,7 +10,9 @@ public record EnvironmentSelectionRequest(
     JsonNode aoi,
     UUID ndviAssetId,
     LocalDate simulationDate,
-    String contextId) {
+    String contextId,
+    String ndviSeason,
+    Integer ndviSeasonYear) {
   public enum Scope {
     ALL,
     SEGMENT,
