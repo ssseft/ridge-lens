@@ -182,6 +182,7 @@ const seasons: { value: Season; label: string }[] = [
 
 const ndviColors = ['#8c2d04', '#d95f0e', '#f7f7f7', '#78c679', '#006837'];
 const sunlightColors = ['#59428e', '#a05b36', '#e09b22', '#f6cc45'];
+const selectionOutlineColor = '#203b63';
 const numberFormat = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
 });
@@ -300,13 +301,20 @@ function MonitoringMap({
       const segment = state.metrics?.segments.find((item) => item.id === id);
       const value = segment?.[state.indicator].value ?? null;
       const color = metricColor(value, state.indicator, state.daylightMinutes);
-      const cacheKey = selected ? 'selected' : color;
+      const cacheKey = selected ? `selected:${color}` : color;
       const cached = styleCache.get(cacheKey);
       if (cached) return cached;
       const styles = selected
         ? [
-            new Style({ stroke: new Stroke({ color: '#ffffff', width: 8 }) }),
-            new Style({ stroke: new Stroke({ color: '#d56a1e', width: 5 }) }),
+            new Style({
+              zIndex: 1,
+              stroke: new Stroke({ color: selectionOutlineColor, width: 9 }),
+            }),
+            new Style({
+              zIndex: 1,
+              stroke: new Stroke({ color: '#ffffff', width: 6 }),
+            }),
+            new Style({ zIndex: 1, stroke: new Stroke({ color, width: 3 }) }),
           ]
         : [
             new Style({ stroke: new Stroke({ color: '#ffffff', width: 5 }) }),
@@ -699,9 +707,10 @@ function MonitoringMap({
           </span>
           <span>{indicator === 'ndvi' ? '1' : '낮 길이'}</span>
         </div>
-        <small>
-          회색은 유효 수치 미확보 · {selectedIds.length}개 구간 강조
-        </small>
+        <small>회색은 유효 수치 미확보</small>
+        {selectedIds.length > 0 && (
+          <small>남색 테두리는 선택 구간 · {selectedIds.length}개</small>
+        )}
         {rasterStatus && <small>{rasterStatus}</small>}
       </div>
     </section>
@@ -1144,7 +1153,8 @@ export function EnvironmentMonitor({
           analysis.ndviSource?.status !== 'READY')));
   const displayAnalysis =
     sourceVersionMatches && !staleImage ? analysis : undefined;
-  const highlightedIds = displayAnalysis?.segmentIds ?? [];
+  const highlightedIds =
+    scope === 'ALL' ? [] : (displayAnalysis?.segmentIds ?? []);
   const activeMetric =
     indicator === 'ndvi' ? displayAnalysis?.ndvi : displayAnalysis?.sunlight;
   const currentDailyState =
