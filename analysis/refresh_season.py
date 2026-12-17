@@ -72,22 +72,23 @@ def prepare(db, mountain, season, year, start, end, threshold, output):
 
 def prepare_selected(db, mountain, provider, collection, item_id, output):
     area = db.execute(
-        "SELECT ST_AsGeoJSON(analysis_area)::json FROM mountains WHERE id=%s", (mountain,)
+        "SELECT ST_AsGeoJSON(analysis_area)::json AS analysis_area FROM mountains WHERE id=%s",
+        (mountain,),
     ).fetchone()
-    if area is None or area[0] is None:
+    if area is None or area["analysis_area"] is None:
         raise ValueError("Mountain or registered analysis AOI is missing")
     row = db.execute("""
-        SELECT i.item FROM stac_items i
+        SELECT i.item AS item FROM stac_items i
         JOIN mountain_stac_items m USING(provider,collection,item_id)
         WHERE m.mountain_id=%s AND i.provider=%s AND i.collection=%s AND i.item_id=%s
         """, (mountain, provider, collection, item_id)).fetchone()
     if row is None:
         raise ValueError("Selected satellite candidate is no longer available")
-    item = {**row[0], "_ridge_provider": provider}
+    item = {**row["item"], "_ridge_provider": provider}
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     try:
-        ndvi, metrics, crs, transform = process_candidate(item, area[0])
+        ndvi, metrics, crs, transform = process_candidate(item, area["analysis_area"])
     except (KeyError, OSError, RasterioError) as error:
         raise ValueError("Selected candidate bands could not be processed") from error
     if not metrics["ndvi_pixels"]:

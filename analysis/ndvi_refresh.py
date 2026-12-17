@@ -71,7 +71,12 @@ def process_candidate(item, aoi):
     assets = item["assets"]
     red_asset, nir_asset, scl_asset = (assets[name] for name in ("red", "nir", "scl"))
     red_band, nir_band = red_asset["raster:bands"][0], nir_asset["raster:bands"][0]
-    scales = [red_band["scale"], red_band["offset"], nir_band["scale"], nir_band["offset"]]
+    red_offset, nir_offset = red_band["offset"], nir_band["offset"]
+    if (item.get("_ridge_provider") == "earth-search"
+            and item.get("properties", {}).get("earthsearch:boa_offset_applied") is True):
+        # Earth Search COGs may be harmonized while raster:bands still advertises -0.1.
+        red_offset = nir_offset = 0.0
+    scales = [red_band["scale"], red_offset, nir_band["scale"], nir_offset]
     if not all(math.isfinite(float(v)) for v in scales):
         raise ValueError("Invalid reflectance scale or offset")
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"), rasterio.open(red_asset["href"]) as red:
