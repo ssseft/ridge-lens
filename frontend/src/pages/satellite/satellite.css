@@ -187,6 +187,26 @@
 .sat-detail > .sat-primary {
   width: 100%;
 }
+.sat-refresh-status {
+  display: grid;
+  gap: 0.55em;
+  margin-top: 1em;
+  padding: 0.9em;
+  border: 1px solid #dce9e1;
+  border-radius: 0.6em;
+  background: #f6faf7;
+  color: #38544a;
+}
+.sat-refresh-status > :first-child {
+  margin-top: 0;
+}
+.sat-refresh-status p {
+  margin: 0;
+  line-height: 1.5;
+}
+.sat-refresh-status button {
+  justify-self: start;
+}
 .sat-panel dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

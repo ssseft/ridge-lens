@@ -30,6 +30,11 @@ class OperationResults {
           ? !checksums.hasNonNull("intake.json")
           : !checksums.hasNonNull("result.json"))
         throw ApiException.conflict("Missing result metadata checksum");
+      if (job.kind().equals("NDVI_REFRESH")
+          && (!checksums.hasNonNull("asset.json")
+              || !checksums.hasNonNull("quality.json")
+              || !checksums.hasNonNull("ndvi.tif")))
+        throw ApiException.conflict("Missing generated NDVI files");
       for (var entry : checksums.properties()) {
         Path file = dir.resolve(entry.getKey()).normalize();
         if (!file.startsWith(dir)

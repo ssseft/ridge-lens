@@ -116,6 +116,82 @@ class AnalysisJobs {
         key);
   }
 
+  @Transactional
+  UUID requestNdviRefresh(String mountain, NdviRefreshRequest request, String actor) {
+    if (mountain == null
+        || !mountain.matches("[a-z0-9][a-z0-9-]{0,79}")
+        || request == null
+        || !"earth-search".equals(request.provider())
+        || request.collection() == null
+        || request.collection().isBlank()
+        || request.collection().length() > 120
+        || request.itemId() == null
+        || request.itemId().isBlank()
+        || request.itemId().length() > 512)
+      throw ApiException.badRequest("Invalid NDVI source selection");
+    String trailHash = trailHash(mountain);
+    if (trailHash == null) throw ApiException.badRequest("Mountain has no registered trails");
+    var items =
+        db.query(
+            """
+            SELECT i.item::text FROM stac_items i
+            JOIN mountain_stac_items m USING(provider,collection,item_id)
+            WHERE m.mountain_id=? AND i.provider=? AND i.collection=? AND i.item_id=?
+            """,
+            (r, i) -> json.readTree(r.getString(1)),
+            mountain,
+            request.provider(),
+            request.collection(),
+            request.itemId());
+    if (items.isEmpty()) throw ApiException.notFound("Selected satellite candidate not found");
+    JsonNode item = items.get(0);
+    for (String band : List.of("red", "nir", "scl")) {
+      String href = item.path("assets").path(band).path("href").asText("");
+      try {
+        var uri = java.net.URI.create(href);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null)
+          throw ApiException.badRequest("Selected candidate has an invalid " + band + " asset URL");
+      } catch (IllegalArgumentException exception) {
+        throw ApiException.badRequest("Selected candidate has an invalid " + band + " asset URL");
+      }
+    }
+    var input =
+        json.createObjectNode()
+            .put("settingsVersion", "ndvi-refresh-v1")
+            .put("trailHash", trailHash);
+    input
+        .putObject("scene")
+        .put("provider", request.provider())
+        .put("collection", request.collection())
+        .put("itemId", request.itemId());
+    String key =
+        HexFormat.of()
+            .formatHex(
+                OperationFiles.digest()
+                    .digest(
+                        (mountain + "/NDVI_REFRESH/" + input)
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    var created =
+        db.query(
+            """
+            INSERT INTO analysis_jobs(id,mountain_id,kind,request_key,request,requested_by)
+            VALUES(?,?,'NDVI_REFRESH',?,CAST(? AS jsonb),?)
+            ON CONFLICT(request_key) WHERE state IN ('QUEUED','RUNNING') DO NOTHING
+            RETURNING id
+            """,
+            (r, i) -> r.getObject(1, UUID.class),
+            UUID.randomUUID(),
+            mountain,
+            key,
+            input.toString(),
+            actor);
+    if (!created.isEmpty()) return created.get(0);
+    return db.queryForObject(
+        "SELECT id FROM analysis_jobs WHERE request_key=? ORDER BY (state IN ('QUEUED','RUNNING')) DESC,created_at DESC LIMIT 1",
+        UUID.class,
+        key);
+  }
+
   private JsonNode asset(UUID id, String mountain) {
     var rows =
         db.query(

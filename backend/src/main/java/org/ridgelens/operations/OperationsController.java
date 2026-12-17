@@ -19,6 +19,7 @@ class OperationsController {
   private final OperationFiles files;
   private final SourceIntake intake;
   private final AnalysisPublication publication;
+  private final NdviRefreshRegistration ndviRefresh;
   private final JdbcTemplate db;
 
   @PostMapping(path = "/files", consumes = "application/octet-stream")
@@ -49,6 +50,14 @@ class OperationsController {
     return new JobKey(jobs.request(input, AdminSessions.actor(request)));
   }
 
+  @PostMapping("/mountains/{mountain}/ndvi-refresh")
+  JobKey refreshNdvi(
+      @PathVariable String mountain,
+      @RequestBody NdviRefreshRequest input,
+      HttpServletRequest request) {
+    return new JobKey(jobs.requestNdviRefresh(mountain, input, AdminSessions.actor(request)));
+  }
+
   @GetMapping("/jobs")
   List<AnalysisJobs.Job> jobs() {
     return jobs.list();
@@ -77,6 +86,12 @@ class OperationsController {
   @PostMapping("/jobs/{id}/register")
   void apply(@PathVariable UUID id) {
     intake.apply(id);
+  }
+
+  @PostMapping("/jobs/{id}/ndvi-refresh/register")
+  NdviRefreshRegistration.Result registerNdviRefresh(
+      @PathVariable UUID id, HttpServletRequest request) {
+    return ndviRefresh.register(id, AdminSessions.actor(request));
   }
 
   @PostMapping("/jobs/{id}/review")

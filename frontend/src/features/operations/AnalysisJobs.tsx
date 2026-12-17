@@ -192,7 +192,7 @@ export function AnalysisJobs({
     const { signal } = controller;
     setDetails(undefined);
     const path = `/api/admin/jobs/${job.id}`;
-    if (job.kind === 'INTAKE') {
+    if (job.kind === 'INTAKE' || job.kind === 'NDVI_REFRESH') {
       const attempts = await api<unknown[]>(`${path}/attempts`, { signal });
       if (!signal.aborted) setDetails({ id: job.id, attempts });
       return;
@@ -280,7 +280,8 @@ export function AnalysisJobs({
     (job) =>
       (panel !== 'sources' || job.kind === 'INTAKE') &&
       (panel !== 'publication' ||
-        (job.kind !== 'INTAKE' && job.state === 'SUCCEEDED')) &&
+        (['NDVI', 'SUNLIGHT'].includes(job.kind) &&
+          job.state === 'SUCCEEDED')) &&
       (kindFilter === 'ALL' || job.kind === kindFilter) &&
       (stateFilter === 'ALL' || job.state === stateFilter),
   );
@@ -362,6 +363,7 @@ export function AnalysisJobs({
           >
             <option value="ALL">전체</option>
             <option value="INTAKE">원천자료 등록</option>
+            <option value="NDVI_REFRESH">위성 후보 NDVI 생성</option>
             <option value="NDVI">NDVI</option>
             <option value="SUNLIGHT">잠재 일조</option>
           </select>
@@ -436,7 +438,11 @@ export function AnalysisJobs({
                       <td>
                         <code>{job.id.slice(0, 8)}</code>
                       </td>
-                      <td>{job.kind}</td>
+                      <td>
+                        {job.kind === 'NDVI_REFRESH'
+                          ? '위성 후보 NDVI 생성'
+                          : job.kind}
+                      </td>
                       <td>{job.mountainId}</td>
                       <td>
                         <span className="badge" data-tone={jobTone[job.state]}>

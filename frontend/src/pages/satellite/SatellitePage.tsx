@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { post, type Api } from '../../features/auth/adminApi';
 import { NdviRegistration } from '../../features/raster/NdviRegistration';
 import {
@@ -15,6 +15,7 @@ import './satellite.css';
 
 const states: Record<string, string> = {
   PUBLISHED: '공개',
+  REFERENCE_ONLY: '참고용 공개',
   LEGACY: '기존 참고본',
   VERSION_MISMATCH: '버전 불일치',
   UNREVIEWED: '검수 대기',
@@ -35,7 +36,23 @@ type Job = {
   state: string;
   error: string | null;
   reviewedAt: string | null;
-  request: { asset?: { id: string } };
+  appliedAt: string | null;
+  request: {
+    asset?: { id: string };
+    scene?: { provider: string; collection: string; itemId: string };
+  };
+  result?: {
+    assetId?: string;
+    analysisJobId?: string;
+    summary?: {
+      quality?: {
+        quality_ratio?: number;
+        ndvi_ratio?: number;
+        scl_mask_status?: string;
+        quality_threshold_status?: string;
+      };
+    };
+  };
 };
 type Props = {
   api: Api;
@@ -60,16 +77,40 @@ function SceneDetail({
   item,
   registered,
   open,
+  refreshJob,
+  analysisJob,
+  processing,
+  finishing,
+  finalizeError,
+  onProcess,
+  onRetryRefresh,
+  onRetryFinalize,
+  onRetryAnalysis,
 }: {
   item: Scene;
   registered?: NdviSource;
   open: (asset: NdviSource) => void;
+  refreshJob?: Job;
+  analysisJob?: Job;
+  processing: boolean;
+  finishing: boolean;
+  finalizeError?: string;
+  onProcess: (item: Scene) => void;
+  onRetryRefresh: (job: Job) => void;
+  onRetryFinalize: (job: Job) => void;
+  onRetryAnalysis: (job: Job) => void;
 }) {
   const bands = ['red', 'nir', 'scl'].filter((key) => item.assets[key]?.href);
+  const processable = ['red', 'nir', 'scl'].every((key) =>
+    Boolean(item.assets[key]?.href),
+  );
   const cloud = item.properties['eo:cloud_cover'];
   return (
     <>
-      <h3>{item.properties.platform ?? item.collection} · 저장 후보</h3>
+      <h3>
+        {item.properties.platform ?? item.collection} ·{' '}
+        {registered ? 'NDVI 등록' : '저장 후보'}
+      </h3>
       <Preview
         key={item.id}
         thumbnail={
@@ -101,10 +142,98 @@ function SceneDetail({
           등록된 NDVI 확인
         </button>
       ) : (
-        <p>
-          연결된 NDVI가 없습니다. 원본 밴드 수집과 NDVI 생성은 별도 처리 절차를
-          이용하세요.
-        </p>
+        <p>연결된 NDVI가 없습니다.</p>
+      )}
+      {refreshJob ? (
+        <div className="sat-refresh-status" aria-live="polite">
+          <strong>
+            {refreshJob.state === 'QUEUED'
+              ? 'NDVI 생성 대기'
+              : refreshJob.state === 'RUNNING'
+                ? '원본 수집 및 NDVI 생성 중'
+                : refreshJob.state === 'FAILED'
+                  ? 'NDVI 생성 실패'
+                  : refreshJob.state === 'CANCELLED'
+                    ? 'NDVI 생성 취소'
+                    : refreshJob.appliedAt
+                      ? 'NDVI 등록 및 구간 분석 요청 완료'
+                      : finishing
+                        ? 'NDVI 생성 완료 · 등록 및 분석 요청 중'
+                        : 'NDVI 생성 완료 · 등록 연결 중'}
+          </strong>
+          {refreshJob.state === 'QUEUED' && (
+            <p>대기 상태가 계속되면 분석 작업 Worker 실행 여부를 확인하세요.</p>
+          )}
+          {refreshJob.state === 'FAILED' && refreshJob.error && (
+            <p role="alert">{refreshJob.error}</p>
+          )}
+          {refreshJob.result?.summary?.quality && (
+            <p>
+              품질 기준 미확정 · SCL 마스크 적용 · AOI 유효 비율{' '}
+              {typeof refreshJob.result.summary.quality.ndvi_ratio === 'number'
+                ? `${(refreshJob.result.summary.quality.ndvi_ratio * 100).toFixed(1)}%`
+                : '계산 불가'}
+            </p>
+          )}
+          {analysisJob && (
+            <p>
+              구간 분석 · {states[analysisJob.state] ?? analysisJob.state}
+              {analysisJob.state === 'SUCCEEDED' ? ' · 검수 대기' : ''}
+              {analysisJob.error ? ` · ${analysisJob.error}` : ''}
+            </p>
+          )}
+          {finalizeError && (
+            <p role="alert">등록·분석 연결 실패 · {finalizeError}</p>
+          )}
+          {refreshJob.state === 'FAILED' || refreshJob.state === 'CANCELLED' ? (
+            <button type="button" onClick={() => onRetryRefresh(refreshJob)}>
+              생성 재시도
+            </button>
+          ) : null}
+          {refreshJob.state === 'SUCCEEDED' &&
+            !refreshJob.appliedAt &&
+            finalizeError && (
+              <button type="button" onClick={() => onRetryFinalize(refreshJob)}>
+                등록·분석 연결 재시도
+              </button>
+            )}
+          {analysisJob &&
+            ['FAILED', 'CANCELLED'].includes(analysisJob.state) && (
+              <button
+                type="button"
+                onClick={() => onRetryAnalysis(analysisJob)}
+              >
+                구간 분석 재시도
+              </button>
+            )}
+        </div>
+      ) : registered ? (
+        <div className="sat-refresh-status">
+          <p>
+            이 후보의 NDVI가 등록되어 있습니다. 생성 작업은 반복 요청하지
+            않습니다.
+          </p>
+        </div>
+      ) : (
+        <div className="sat-refresh-status">
+          <p>
+            품질 기준은 미확정입니다. 생성 결과에는 AOI 유효 비율과 실패 사유를
+            표시하며 자동 공개하지 않습니다.
+          </p>
+          {!processable && (
+            <p role="alert">
+              적색·근적외선·품질 밴드 링크가 있는 후보만 처리할 수 있습니다.
+            </p>
+          )}
+          <button
+            type="button"
+            className="sat-primary"
+            disabled={processing || !processable}
+            onClick={() => onProcess(item)}
+          >
+            {processing ? '요청 중…' : '이 후보로 NDVI 생성·등록·구간 분석'}
+          </button>
+        </div>
       )}
     </>
   );
@@ -132,8 +261,14 @@ export function SatellitePage({
   const submitting = useRef(false);
   const [message, setMessage] = useState('');
   const [requestedAsset, setRequestedAsset] = useState<string>();
+  const [finalizeError, setFinalizeError] = useState<{
+    jobId: string;
+    message: string;
+  }>();
+  const finalizing = useRef(new Set<string>());
+  const finalizeAttempted = useRef(new Set<string>());
   const detail = useRef<HTMLElement>(null);
-  const refresh = () => setRevision((r) => r + 1);
+  const refresh = useCallback(() => setRevision((r) => r + 1), []);
   useEffect(() => {
     if (!mountain) return;
     const controller = new AbortController();
@@ -157,7 +292,9 @@ export function SatellitePage({
           jobs:
             jobs.status === 'fulfilled'
               ? jobs.value.filter(
-                  (j) => j.kind === 'NDVI' && j.mountainId === mountain,
+                  (j) =>
+                    ['NDVI', 'NDVI_REFRESH'].includes(j.kind) &&
+                    j.mountainId === mountain,
                 )
               : undefined,
         });
@@ -168,6 +305,44 @@ export function SatellitePage({
   const current = inventory?.revision === revision ? inventory : undefined;
   const data = current?.data;
   const sources = data?.ndviSources ?? [];
+  const finalizeRefresh = useCallback(
+    async (jobId: string, retry = false) => {
+      if (retry) finalizeAttempted.current.delete(jobId);
+      if (finalizing.current.has(jobId) || finalizeAttempted.current.has(jobId))
+        return;
+      finalizing.current.add(jobId);
+      finalizeAttempted.current.add(jobId);
+      try {
+        await api(`/api/admin/jobs/${jobId}/ndvi-refresh/register`, post());
+        setFinalizeError((currentError) =>
+          currentError?.jobId === jobId ? undefined : currentError,
+        );
+        refresh();
+      } catch (error) {
+        setFinalizeError({ jobId, message: String(error) });
+      } finally {
+        finalizing.current.delete(jobId);
+      }
+    },
+    [api, refresh],
+  );
+  useEffect(() => {
+    for (const job of current?.jobs ?? [])
+      if (
+        job.kind === 'NDVI_REFRESH' &&
+        job.state === 'SUCCEEDED' &&
+        !job.appliedAt
+      )
+        void finalizeRefresh(job.id);
+  }, [current?.jobs, finalizeRefresh]);
+  const activeJobs = current?.jobs?.some((j) =>
+    ['QUEUED', 'RUNNING'].includes(j.state),
+  );
+  useEffect(() => {
+    if (!activeJobs) return;
+    const timer = window.setTimeout(refresh, 4000);
+    return () => window.clearTimeout(timer);
+  }, [activeJobs, refresh, revision]);
   const years = [...new Set(sources.map((s) => s.seasonYear))];
   if (data)
     years.push(
@@ -187,10 +362,30 @@ export function SatellitePage({
   const items = selectedSeason ? group(selectedSeason) : [];
   const image = asset ? items.find((s) => s.assetId === asset) : primary(items);
   const job = image
-    ? current?.jobs?.find((j) => j.request.asset?.id === image.assetId)
+    ? current?.jobs?.find(
+        (j) => j.kind === 'NDVI' && j.request.asset?.id === image.assetId,
+      )
     : undefined;
   const active = job?.state === 'RUNNING' || job?.state === 'QUEUED';
   const retry = job?.state === 'FAILED' || job?.state === 'CANCELLED';
+  const refreshJob = scene
+    ? current?.jobs?.find(
+        (j) =>
+          j.kind === 'NDVI_REFRESH' &&
+          j.request.scene?.provider === 'earth-search' &&
+          j.request.scene?.collection === scene.collection &&
+          j.request.scene?.itemId === scene.id,
+      )
+    : undefined;
+  const refreshAnalysisJob = current?.jobs?.find(
+    (j) => j.id === refreshJob?.result?.analysisJobId,
+  );
+  const processPending =
+    pending ||
+    refreshJob?.state === 'QUEUED' ||
+    refreshJob?.state === 'RUNNING';
+  const refreshFinalizeError =
+    finalizeError?.jobId === refreshJob?.id ? finalizeError.message : undefined;
   const open = (s: NdviSource) => {
     setScene(undefined);
     setYear(s.seasonYear);
@@ -225,6 +420,40 @@ export function SatellitePage({
       setPending(false);
     }
   }
+  async function startRefresh(item: Scene) {
+    if (submitting.current || !mountain) return;
+    submitting.current = true;
+    setPending(true);
+    setMessage('');
+    try {
+      await api(
+        `/api/admin/mountains/${encodeURIComponent(mountain)}/ndvi-refresh`,
+        post({
+          provider: 'earth-search',
+          collection: item.collection,
+          itemId: item.id,
+        }),
+      );
+      setMessage(
+        '후보 처리 작업을 등록했습니다. 진행 상태를 자동으로 확인합니다.',
+      );
+      refresh();
+    } catch (error) {
+      setMessage(`NDVI 생성 요청 실패 · ${String(error)}`);
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
+  const retryJob = async (jobToRetry: Job) => {
+    try {
+      await api(`/api/admin/jobs/${jobToRetry.id}/retry`, post());
+      setMessage('작업을 다시 요청했습니다.');
+      refresh();
+    } catch (error) {
+      setMessage(`재시도 실패 · ${String(error)}`);
+    }
+  };
   return (
     <main className="admin-page satellite-page">
       <h1>위성영상 관리</h1>
@@ -340,6 +569,19 @@ export function SatellitePage({
                 item={scene}
                 registered={sources.find((s) => matches(s, scene))}
                 open={open}
+                refreshJob={refreshJob}
+                analysisJob={refreshAnalysisJob}
+                processing={processPending}
+                finishing={Boolean(
+                  refreshJob && finalizing.current.has(refreshJob.id),
+                )}
+                finalizeError={refreshFinalizeError}
+                onProcess={startRefresh}
+                onRetryRefresh={(jobToRetry) => void retryJob(jobToRetry)}
+                onRetryFinalize={(jobToRetry) =>
+                  void finalizeRefresh(jobToRetry.id, true)
+                }
+                onRetryAnalysis={(jobToRetry) => void retryJob(jobToRetry)}
               />
             ) : !data ? (
               <p>보유 현황을 확인하세요.</p>
@@ -438,7 +680,11 @@ export function SatellitePage({
               <dt>03 식생지수 산출</dt>
               <dd>NDVI</dd>
               <dt>04 분석 적용</dt>
-              <dd>검수 후 공개</dd>
+              <dd>
+                {!scene && image?.publicationStatus === 'REFERENCE_ONLY'
+                  ? '구름·그림자 마스크 미확인 · 정식 집계 제외'
+                  : '검수 후 공개'}
+              </dd>
             </dl>
             {!scene && image && (
               <>

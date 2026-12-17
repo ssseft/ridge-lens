@@ -9,9 +9,10 @@ from urllib.request import Request
 from zoneinfo import ZoneInfo
 
 import psycopg
+from rasterio.errors import RasterioError
 
 from .ndvi_audit import inspect_asset
-from .ndvi_refresh import refresh_season
+from .ndvi_refresh import process_candidate, refresh_season, write_cog
 from .register_raster import login, register, validate
 
 
@@ -67,6 +68,77 @@ def prepare(db, mountain, season, year, start, end, threshold, output):
     manifest_path = Path(output) / "asset.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return report, validate(manifest_path, path)
+
+
+def prepare_selected(db, mountain, provider, collection, item_id, output):
+    area = db.execute(
+        "SELECT ST_AsGeoJSON(analysis_area)::json FROM mountains WHERE id=%s", (mountain,)
+    ).fetchone()
+    if area is None or area[0] is None:
+        raise ValueError("Mountain or registered analysis AOI is missing")
+    row = db.execute("""
+        SELECT i.item FROM stac_items i
+        JOIN mountain_stac_items m USING(provider,collection,item_id)
+        WHERE m.mountain_id=%s AND i.provider=%s AND i.collection=%s AND i.item_id=%s
+        """, (mountain, provider, collection, item_id)).fetchone()
+    if row is None:
+        raise ValueError("Selected satellite candidate is no longer available")
+    item = {**row[0], "_ridge_provider": provider}
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    try:
+        ndvi, metrics, crs, transform = process_candidate(item, area[0])
+    except (KeyError, OSError, RasterioError) as error:
+        raise ValueError("Selected candidate bands could not be processed") from error
+    if not metrics["ndvi_pixels"]:
+        raise ValueError("Selected candidate has no valid NDVI pixels")
+    if metrics["out_of_range_pixels"]:
+        raise ValueError("Selected candidate contains NDVI values outside [-1, 1]")
+
+    observed = item["properties"]["datetime"]
+    season, year, observed = season_of(observed)
+    write_cog(output / "ndvi.tif", ndvi, crs, transform)
+    report = {
+        "provider": provider,
+        "collection": collection,
+        "item_id": item_id,
+        "observed_on": observed,
+        "quality_threshold_status": "UNCONFIRMED",
+        "minimum_quality": None,
+        "scl_mask_status": "APPLIED",
+        "scl_valid_classes": metrics["scl_valid_classes"],
+        "aoi_pixels": metrics["aoi_pixels"],
+        "observed_pixels": metrics["observed_pixels"],
+        "quality_pixels": metrics["quality_pixels"],
+        "ndvi_pixels": metrics["ndvi_pixels"],
+        "quality_ratio": metrics["quality_ratio"],
+        "ndvi_ratio": metrics["ndvi_ratio"],
+        "out_of_range_pixels": metrics["out_of_range_pixels"],
+    }
+    (output / "quality.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    metadata, _ = inspect_asset(output / "ndvi.tif")
+    source_key = hashlib.sha256(
+        json.dumps([provider, collection, item_id], separators=(",", ":")).encode()
+    ).hexdigest()
+    manifest = {
+        **metadata,
+        "mountain_id": mountain,
+        "observed_on": observed,
+        "season": season,
+        "season_year": year,
+        "asset_id": source_key,
+        "source_version": "sentinel2-ndvi-v1-" + metadata["sha256"],
+        "source_label": "Sentinel-2 " + item_id,
+        "source_provider": provider,
+        "source_collection": collection,
+        "source_item_id": item_id,
+        "quality_mask_status": "unknown",
+    }
+    manifest_path = output / "asset.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    validate(manifest_path, output / "ndvi.tif")
+    return {"quality": report, "manifest": "asset.json", "raster": "ndvi.tif"}
 
 
 def enqueue(session, base_url, mountain, asset_id):

@@ -22,6 +22,7 @@ from shapely.ops import transform
 
 from .ndvi_audit import inspect_asset
 from .daily_sunlight_cog import prepare as prepare_daily_sunlight_cog
+from .refresh_season import prepare_selected as prepare_selected_ndvi
 from .segment_stats import compute
 from .terrain_input import build_areas, sha256, write_json
 
@@ -208,6 +209,29 @@ def analyze(db, job, dir):
         snapshot = trail_snapshot(db, mountain)
     if job["kind"] == "INTAKE":
         return intake(db, mountain, request, snapshot, dir)
+    if job["kind"] == "NDVI_REFRESH":
+        if snapshot["digest"] != request["trailHash"] or not snapshot["features"]:
+            raise ValueError("Trail version changed before NDVI generation")
+        scene = request["scene"]
+        generated = prepare_selected_ndvi(
+            db,
+            mountain,
+            scene["provider"],
+            scene["collection"],
+            scene["itemId"],
+            dir,
+        )
+        write_json(
+            dir / "result.json",
+            {
+                "kind": "NDVI_REFRESH",
+                "trailHash": snapshot["digest"],
+                "scene": scene,
+                "qualityThresholdStatus": "UNCONFIRMED",
+                "quality": generated["quality"],
+            },
+        )
+        return generated
     if snapshot["digest"] != request["trailHash"] or not snapshot["features"]:
         raise ValueError("Trail version changed since the request")
     if job["kind"] == "NDVI":

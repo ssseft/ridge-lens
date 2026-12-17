@@ -43,8 +43,16 @@ public class RasterService {
   }
 
   public RasterRegistrationResponse register(RasterRegistrationRequest request) throws Exception {
-    JsonNode m = request.manifest();
-    var file = request.file();
+    Path staged = Files.createTempFile("ridgelens-raster-upload-", ".tif");
+    try {
+      request.file().transferTo(staged);
+      return registerGenerated(request.manifest(), staged);
+    } finally {
+      Files.deleteIfExists(staged);
+    }
+  }
+
+  public RasterRegistrationResponse registerGenerated(JsonNode m, Path file) throws Exception {
     String mountain = required(m, "mountain_id");
     String dataset = "NDVI";
     String version = required(m, "source_version");
@@ -77,15 +85,10 @@ public class RasterService {
     }
     String sourceLabel = m.path("source_label").asText("").strip();
     String sha = required(m, "sha256").toLowerCase();
-    if (!sha.matches("[0-9a-f]{64}") || file.isEmpty()) {
+    if (!sha.matches("[0-9a-f]{64}") || !Files.isRegularFile(file) || Files.size(file) == 0) {
       throw ApiException.badRequest("Invalid raster or SHA-256");
     }
-    String actual;
-    try (InputStream in = file.getInputStream()) {
-      actual =
-          java.util.HexFormat.of()
-              .formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()));
-    }
+    String actual = sha256(file);
     if (!sha.equals(actual)) throw ApiException.badRequest("SHA-256 mismatch");
     String crs = required(m, "crs");
     int epsg = Integer.parseInt(crs.substring(crs.lastIndexOf(':') + 1));
@@ -103,7 +106,7 @@ public class RasterService {
     } else {
       Path temp = Files.createTempFile(target.getParent(), "upload-", ".tmp");
       try {
-        file.transferTo(temp);
+        Files.copy(file, temp, StandardCopyOption.REPLACE_EXISTING);
         if (!sha.equals(sha256(temp))) throw ApiException.badRequest("SHA-256 mismatch");
         try {
           Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
@@ -181,8 +184,11 @@ public class RasterService {
 
   private static String sha256(Path path) throws Exception {
     try (InputStream in = Files.newInputStream(path)) {
-      return java.util.HexFormat.of()
-          .formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()));
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      byte[] buffer = new byte[8192];
+      int read;
+      while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+      return java.util.HexFormat.of().formatHex(digest.digest());
     }
   }
 }
