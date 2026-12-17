@@ -1,0 +1,10 @@
+volumes:
+  postgis-data:
+    external: true
+    name: ridge-lens-migration-check_postgis-data
+  raster-data:
+    external: true
+    name: ridge-lens-migration-check_raster-data
+  operations-data:
+    external: true
+    name: ridge-lens-migration-check_operations-data
