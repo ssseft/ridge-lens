@@ -36,6 +36,7 @@ type Mountain = {
 };
 
 import {
+  canMap,
   seasonName,
   type Season,
   type MonitoringSources,
@@ -57,6 +58,7 @@ type Metric = {
 
 type MetricObservation = {
   value: number | null;
+  referenceValue: number | null;
   coverage: number | null;
   status: string;
 };
@@ -101,6 +103,7 @@ type SelectionResult = {
     raster: { contentUrl: string; metadata: Record<string, unknown> } | null;
   } | null;
   ndvi: Metric;
+  referenceNdvi: Metric | null;
   sunlight: Metric;
   sunlightExposureFraction: number | null;
 };
@@ -187,6 +190,10 @@ const numberFormat = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 1,
 });
 const ndviFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 });
+const coverageFormat = new Intl.NumberFormat('ko-KR', {
+  style: 'percent',
+  maximumFractionDigits: 3,
+});
 const geoJson = new GeoJSON();
 
 function isSeason(value: string): value is Season {
@@ -299,7 +306,11 @@ function MonitoringMap({
       const id = String(feature.getId() ?? '');
       const selected = state.selectedIds.includes(id);
       const segment = state.metrics?.segments.find((item) => item.id === id);
-      const value = segment?.[state.indicator].value ?? null;
+      const value =
+        state.indicator === 'ndvi' &&
+        state.metrics?.ndviSourceStatus === 'REFERENCE_ONLY'
+          ? (segment?.ndvi.referenceValue ?? null)
+          : (segment?.[state.indicator].value ?? null);
       const color = metricColor(value, state.indicator, state.daylightMinutes);
       const cacheKey = selected ? `selected:${color}` : color;
       const cached = styleCache.get(cacheKey);
@@ -367,7 +378,7 @@ function MonitoringMap({
     const resizeObserver = new ResizeObserver(() => map.updateSize());
     resizeObserver.observe(target.current);
     map.on('singleclick', (event) => {
-      if (selectionRef.current.scope !== 'SEGMENT') return;
+      if (selectionRef.current.scope === 'AOI') return;
       const id = map.forEachFeatureAtPixel(
         event.pixel,
         (feature) => feature.getId(),
@@ -376,9 +387,9 @@ function MonitoringMap({
           hitTolerance: 5,
         },
       );
-      selectionRef.current.onSegmentSelect(
-        typeof id === 'string' ? id : undefined,
-      );
+      if (typeof id === 'string') selectionRef.current.onSegmentSelect(id);
+      else if (selectionRef.current.scope === 'SEGMENT')
+        selectionRef.current.onSegmentSelect(undefined);
     });
     return () => {
       resizeObserver.disconnect();
@@ -606,7 +617,7 @@ function MonitoringMap({
     if (current.draw) current.map.removeInteraction(current.draw);
     current.draw = undefined;
     if (!drawing || scope !== 'AOI') return;
-    const draw = new Draw({ source: current.aoi, type: 'Polygon' });
+    const draw = new Draw({ type: 'Polygon' });
     current.map.addInteraction(draw);
     current.draw = draw;
     const key = draw.on('drawend', (event) => {
@@ -653,7 +664,9 @@ function MonitoringMap({
       <div className="monitor-map-canvas" ref={target} />
       <div className="monitor-map-topline">
         <strong>{mountain?.name ?? '산 선택'}</strong>
-        <span>{trailMessage}</span>
+        {scope !== 'AOI' || !collection?.features.length ? (
+          <span>{trailMessage}</span>
+        ) : null}
       </div>
       <button
         className="monitor-map-fit"
@@ -673,9 +686,9 @@ function MonitoringMap({
       >
         전체 보기
       </button>
-      {scope === 'AOI' && (
+      {scope === 'AOI' && drawing && (
         <span className="monitor-map-draw-hint">
-          지도를 드래그해 관심 영역을 그리세요
+          세 지점 이상을 클릭한 뒤 첫 점을 다시 눌러 영역을 완성하세요.
         </span>
       )}
       <div
@@ -686,6 +699,9 @@ function MonitoringMap({
       >
         <strong>
           {indicator === 'ndvi' ? '구간 NDVI' : '구간 일일 잠재 일조'}
+          {indicator === 'ndvi' &&
+            metrics?.ndviSourceStatus === 'REFERENCE_ONLY' &&
+            ' · 참고용'}
         </strong>
         <div
           className="monitor-legend-ramp"
@@ -913,8 +929,12 @@ export function EnvironmentMonitor({
       : undefined;
   const season = chosenSeason ?? sources?.defaultSeason.season;
   const year = chosenYear ?? sources?.defaultSeason.seasonYear;
-  const publishedSources = (sources?.ndviSources ?? []).filter(
-    (source) => source.publicationStatus === 'PUBLISHED' && source.rasterUrl,
+  const publishedSources = useMemo(
+    () =>
+      (sources?.ndviSources ?? [])
+        .filter(canMap)
+        .sort((a, b) => (a.observedOn ?? '').localeCompare(b.observedOn ?? '')),
+    [sources],
   );
   const matchingDefaultSource = publishedSources.find(
     (source) => source.assetId === sources?.defaultNdviAssetId,
@@ -927,6 +947,7 @@ export function EnvironmentMonitor({
           source.seasonYear === year &&
           source.publicationRevision === pinned.publicationRevision &&
           source.analysisId === pinned.analysisId &&
+          source.publicationStatus === pinned.publicationStatus &&
           source.sha256 === pinned.sha256 &&
           source.sourceVersion === pinned.sourceVersion,
       )
@@ -936,7 +957,12 @@ export function EnvironmentMonitor({
       ? matchingDefaultSource
       : publishedSources
           .filter(
-            (source) => source.season === season && source.seasonYear === year,
+            (source) =>
+              source.season === season &&
+              source.seasonYear === year &&
+              (source.publicationStatus === 'PUBLISHED' ||
+                chosenSeason !== undefined ||
+                chosenYear !== undefined),
           )
           .sort((left, right) =>
             (right.observedOn ?? '').localeCompare(left.observedOn ?? ''),
@@ -951,6 +977,9 @@ export function EnvironmentMonitor({
   const exactSunlightDate = sunlightDates.find(
     (item) => item.simulationDate === simulationDate,
   );
+  const sunlightOnObservationDate = sunlightDates.find(
+    (item) => item.simulationDate === ndviForSelection?.observedOn,
+  )?.simulationDate;
   const yearOptions = [
     ...new Set(
       publishedSources
@@ -1139,24 +1168,33 @@ export function EnvironmentMonitor({
     collection &&
     analysis.trailSourceVersion === collection.sourceVersion,
   );
+  const referenceOnly =
+    ndviForSelection?.publicationStatus === 'REFERENCE_ONLY';
   const staleImage =
-    pinned &&
-    sources &&
-    (!ndviForSelection ||
-      (analysis &&
-        (analysis.ndviSource?.assetId !== pinned.assetId ||
-          analysis.ndviSource?.analysisId !== pinned.analysisId ||
-          analysis.ndviSource?.publicationRevision !==
-            pinned.publicationRevision ||
-          analysis.ndviSource?.sha256 !== pinned.sha256 ||
-          analysis.ndviSource?.sourceVersion !== pinned.sourceVersion ||
-          analysis.ndviSource?.status !== 'READY')));
+    (pinned && sources && !ndviForSelection) ||
+    (analysis &&
+      ndviForSelection &&
+      (analysis.ndviSource?.assetId !== ndviForSelection.assetId ||
+        analysis.ndviSource.analysisId !== ndviForSelection.analysisId ||
+        analysis.ndviSource.publicationRevision !==
+          ndviForSelection.publicationRevision ||
+        analysis.ndviSource.sha256 !== ndviForSelection.sha256 ||
+        analysis.ndviSource.sourceVersion !== ndviForSelection.sourceVersion ||
+        analysis.ndviSource.configHash !== ndviForSelection.configHash ||
+        analysis.ndviSource.algorithmVersion !==
+          ndviForSelection.algorithmVersion ||
+        analysis.ndviSource.status !==
+          (referenceOnly ? 'REFERENCE_ONLY' : 'READY')));
   const displayAnalysis =
     sourceVersionMatches && !staleImage ? analysis : undefined;
   const highlightedIds =
     scope === 'ALL' ? [] : (displayAnalysis?.segmentIds ?? []);
+  const ndviMetric = referenceOnly
+    ? displayAnalysis?.referenceNdvi
+    : displayAnalysis?.ndvi;
   const activeMetric =
-    indicator === 'ndvi' ? displayAnalysis?.ndvi : displayAnalysis?.sunlight;
+    indicator === 'ndvi' ? ndviMetric : displayAnalysis?.sunlight;
+  const sunlightRevision = displayAnalysis?.sunlightSource?.publicationRevision;
   const currentDailyState =
     dailyState &&
     dailyState.mountainId === currentMountainId &&
@@ -1178,19 +1216,8 @@ export function EnvironmentMonitor({
     displayAnalysis.sunlightSource.publicationRevision ===
       matchingDaily.publicationRevision,
   );
-  const ndviIdentityMatches = Boolean(
-    displayAnalysis?.ndviSource &&
-    ndviForSelection &&
-    displayAnalysis.ndviSource.assetId === ndviForSelection.assetId &&
-    displayAnalysis.ndviSource.publicationRevision ===
-      ndviForSelection.publicationRevision &&
-    displayAnalysis.ndviSource.sourceVersion ===
-      ndviForSelection.sourceVersion &&
-    displayAnalysis.ndviSource.sha256 === ndviForSelection.sha256 &&
-    displayAnalysis.ndviSource.status === 'READY',
-  );
   const ndviRaster =
-    ndviIdentityMatches && ndviForSelection?.rasterUrl
+    displayAnalysis?.ndviSource && ndviForSelection?.rasterUrl
       ? {
           key: `${ndviForSelection.assetId}/${ndviForSelection.publicationRevision}/${ndviForSelection.sha256}`,
           url: ndviForSelection.rasterUrl,
@@ -1358,15 +1385,55 @@ export function EnvironmentMonitor({
                   ))}
                 </select>
               </label>
-              <p className="monitor-muted monitor-field-note">
-                해당 연도·계절의 공개 영상만 사용합니다. 다른 시기의 영상으로
-                대체하지 않습니다.
-              </p>
+              {!signedIn && !sessionPending ? (
+                <button
+                  type="button"
+                  className="monitor-reset-button monitor-field-note"
+                  onClick={onLogin}
+                >
+                  로그인하고 공개 영상 조회
+                </button>
+              ) : sources && publishedSources.length > 0 ? (
+                <div
+                  className="monitor-field-note monitor-images"
+                  role="group"
+                  aria-label="공개 영상 선택"
+                >
+                  <p className="monitor-muted">
+                    {ndviForSelection
+                      ? '공개 영상 선택'
+                      : '선택한 시기에 영상이 없습니다. 공개 영상을 선택하세요.'}
+                  </p>
+                  {publishedSources.map((image) => (
+                    <button
+                      key={image.assetId}
+                      type="button"
+                      className="monitor-reset-button"
+                      aria-pressed={ndviForSelection?.assetId === image.assetId}
+                      title={image.observedOn ?? '관측일 미확인'}
+                      onClick={() => {
+                        setPinned({ ...image });
+                        setChosenYear(image.seasonYear);
+                        setChosenSeason(image.season);
+                      }}
+                    >
+                      {image.seasonYear}년 {seasonName[image.season]}
+                      {image.publicationStatus === 'REFERENCE_ONLY' &&
+                        ' · 참고'}
+                    </button>
+                  ))}
+                </div>
+              ) : sources ? (
+                <p className="monitor-muted monitor-field-note">
+                  이 산에 표시할 수 있는 공개 영상이 없습니다.
+                </p>
+              ) : null}
             </div>
           ) : (
-            <label className="monitor-date-field">
-              일조 분석 날짜
+            <div className="monitor-date-field">
+              <label htmlFor="monitor-sunlight-date">일조 분석 날짜</label>
               <select
+                id="monitor-sunlight-date"
                 aria-label="일조 분석 날짜"
                 value={simulationDate}
                 onChange={(event) => setChosenDate(event.target.value || null)}
@@ -1393,7 +1460,18 @@ export function EnvironmentMonitor({
               <span className="monitor-muted">
                 한국시간 기준 하루의 잠재 직사 일조
               </span>
-            </label>
+              {sunlightOnObservationDate &&
+                sunlightOnObservationDate !== simulationDate && (
+                  <button
+                    type="button"
+                    className="monitor-reset-button"
+                    disabled={sourcesLoading || sourcesError}
+                    onClick={() => setChosenDate(sunlightOnObservationDate)}
+                  >
+                    NDVI 관측일로 맞추기 · {sunlightOnObservationDate}
+                  </button>
+                )}
+            </div>
           )}
         </section>
 
@@ -1473,7 +1551,7 @@ export function EnvironmentMonitor({
           <span className="monitor-label">지도 레이어</span>
           <label className="monitor-layer-toggle">
             <span>
-              <strong>NDVI 식생 래스터</strong>
+              <strong>NDVI 식생 래스터{referenceOnly && ' · 참고용'}</strong>
               <small>
                 {ndviRaster
                   ? `${year}년 ${season ? seasonName[season] : ''} · ${ndviForSelection?.observedOn ?? '관측일 미확인'}`
@@ -1482,7 +1560,7 @@ export function EnvironmentMonitor({
             </span>
             <input
               type="checkbox"
-              checked={ndviVisible}
+              checked={ndviVisible && Boolean(ndviRaster)}
               disabled={!ndviRaster}
               onChange={(event) => setNdviVisible(event.target.checked)}
               aria-label="NDVI 래스터 표시"
@@ -1499,7 +1577,7 @@ export function EnvironmentMonitor({
             </span>
             <input
               type="checkbox"
-              checked={sunlightVisible}
+              checked={sunlightVisible && Boolean(sunlightRaster)}
               disabled={!sunlightRaster}
               onChange={(event) => setSunlightVisible(event.target.checked)}
               aria-label="일조시간 래스터 표시"
@@ -1636,6 +1714,7 @@ export function EnvironmentMonitor({
         sunlightVisible={sunlightVisible}
         sunlightRasterStatus={sunlightRasterStatus}
         onSegmentSelect={(id) => {
+          setScope('SEGMENT');
           setSelectedSegment(id);
           contextRef.current = undefined;
         }}
@@ -1671,7 +1750,9 @@ export function EnvironmentMonitor({
           </span>
           <span>
             {indicator === 'ndvi'
-              ? `${year ?? '—'}년 ${season ? seasonName[season] : ''}`
+              ? year
+                ? `${year}년 ${season ? seasonName[season] : ''}`
+                : '연도·계절 미선택'
               : simulationDate || '일조 날짜 미선택'}
           </span>
         </div>
@@ -1680,13 +1761,56 @@ export function EnvironmentMonitor({
             관리자 인증을 확인하고 있습니다.
           </div>
         ) : !signedIn ? (
-          <div className="monitor-state-card">
-            <h3>관리자 로그인 필요</h3>
-            <p>환경 분석과 공개 자료 목록은 관리자 인증 후 조회됩니다.</p>
-            <button type="button" onClick={onLogin}>
-              로그인 화면 열기
+          <section
+            className="monitor-demo-guide"
+            aria-labelledby="monitor-demo-guide-title"
+          >
+            <header>
+              <span>RIDGELENS · DEMO GUIDE</span>
+              <h3 id="monitor-demo-guide-title">이 순서로 시연해 보세요</h3>
+              <p>관리자 로그인 후 실제 자료와 관리 기능을 차례로 확인합니다.</p>
+            </header>
+            <ol>
+              <li>
+                <span>01</span>
+                <div>
+                  <strong>사계절 환경</strong>
+                  <p>관악산·북한산의 식생 자료와 일조 모의일 비교</p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <strong>등산로 구간 분석</strong>
+                  <p>지도에서 개별 구간이나 관심 영역 선택</p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <strong>자료·분석 운영</strong>
+                  <p>위성영상, 분석 작업과 결과 검수 상태 확인</p>
+                </div>
+              </li>
+              <li>
+                <span>04</span>
+                <div>
+                  <strong>겨울철 점검·조치</strong>
+                  <p>구간별 점검 계획과 제설·결빙 작업 관리</p>
+                </div>
+              </li>
+            </ol>
+            <p className="monitor-demo-note">
+              실제 점검 기록과 조치 완료는 담당자가 입력한 경우에만 표시됩니다.
+            </p>
+            <button
+              className="monitor-demo-login"
+              type="button"
+              onClick={onLogin}
+            >
+              관리자 로그인 후 시연 시작
             </button>
-          </div>
+          </section>
         ) : sourcesLoading ? (
           <div className="monitor-state-card" role="status">
             공개 환경 자료를 불러오는 중입니다.
@@ -1747,10 +1871,19 @@ export function EnvironmentMonitor({
           </div>
         ) : displayAnalysis ? (
           <>
+            {referenceOnly && (
+              <p className="monitor-reference-note">
+                <strong>참고용 NDVI</strong> · 구름과 그림자 마스크를 확인할 수
+                없어 정식 집계에서 제외했습니다. 수치가 있는 구간만 참고용으로
+                계산합니다.
+              </p>
+            )}
             <section className="monitor-primary-metric">
               <span>
                 {indicator === 'ndvi'
-                  ? '길이 가중 평균 NDVI'
+                  ? referenceOnly
+                    ? '참고용 길이 가중 평균 NDVI'
+                    : '길이 가중 평균 NDVI'
                   : '길이 가중 평균 일일 잠재 일조'}
               </span>
               <strong>
@@ -1781,7 +1914,11 @@ export function EnvironmentMonitor({
               </div>
               <div>
                 <span>
-                  {indicator === 'ndvi' ? 'NDVI 유효 자료' : '일조 유효 자료'}
+                  {indicator === 'ndvi'
+                    ? referenceOnly
+                      ? 'NDVI 참고 구간'
+                      : 'NDVI 유효 자료'
+                    : '일조 유효 자료'}
                 </span>
                 <strong>
                   {activeMetric
@@ -1790,24 +1927,28 @@ export function EnvironmentMonitor({
                 </strong>
               </div>
               <div>
-                <span>자료 확보율</span>
+                <span>길이 기준 자료 확보율</span>
                 <strong>
                   {activeMetric?.validLengthRatio == null
                     ? '자료 없음'
-                    : `${numberFormat.format(activeMetric.validLengthRatio * 100)}%`}
+                    : coverageFormat.format(activeMetric.validLengthRatio)}
                 </strong>
               </div>
             </section>
             <section className="monitor-secondary-metrics">
               <h3>환경 지표</h3>
               <dl>
-                <dt>길이 가중 평균 NDVI</dt>
+                <dt>NDVI 관측일</dt>
+                <dd>{dateLabel(displayAnalysis.ndviSource?.observedOn)}</dd>
+                <dt>길이 가중 평균 NDVI{referenceOnly && ' (참고)'}</dt>
                 <dd>
-                  {displayAnalysis.ndvi.lengthWeightedMean == null
+                  {ndviMetric?.lengthWeightedMean == null
                     ? '자료 미확보'
-                    : ndviFormat.format(
-                        displayAnalysis.ndvi.lengthWeightedMean,
-                      )}
+                    : ndviFormat.format(ndviMetric.lengthWeightedMean)}
+                </dd>
+                <dt>일조 모의일</dt>
+                <dd>
+                  {dateLabel(displayAnalysis.sunlightSource?.simulationDate)}
                 </dd>
                 <dt>평균 일일 잠재 일조</dt>
                 <dd>
@@ -1821,10 +1962,10 @@ export function EnvironmentMonitor({
                     ? '자료 미확보'
                     : `${numberFormat.format(displayAnalysis.sunlightExposureFraction * 100)}%`}
                 </dd>
-                <dt>유효 자료 길이</dt>
+                <dt>집계 구간 길이</dt>
                 <dd>
-                  NDVI {numberFormat.format(displayAnalysis.ndvi.validLengthM)}m
-                  · 일조{' '}
+                  NDVI{referenceOnly && '(참고)'}{' '}
+                  {numberFormat.format(ndviMetric?.validLengthM ?? 0)}m · 일조{' '}
                   {numberFormat.format(displayAnalysis.sunlight.validLengthM)}m
                 </dd>
               </dl>
@@ -1832,8 +1973,12 @@ export function EnvironmentMonitor({
             {activeMetric?.distribution.length ? (
               <details className="monitor-distribution">
                 <summary>
-                  {indicator === 'ndvi' ? 'NDVI' : '일조시간'} 값 분포 ·{' '}
-                  {activeMetric.distribution.length}개 고유값
+                  {indicator === 'ndvi'
+                    ? referenceOnly
+                      ? '참고용 NDVI'
+                      : 'NDVI'
+                    : '일조시간'}{' '}
+                  값 분포 · {activeMetric.distribution.length}개 고유값
                 </summary>
                 <div className="monitor-distribution-list">
                   {activeMetric.distribution.map((item) => (
@@ -1875,13 +2020,14 @@ export function EnvironmentMonitor({
                 <dt>일조 공개 리비전</dt>
                 <dd>
                   {displayAnalysis.sunlightSource
-                    ? `${displayAnalysis.sunlightSource.publicationStatus} · ${displayAnalysis.sunlightSource.analysisId ?? '분석 ID 없음'}`
+                    ? `${sunlightRevision == null ? displayAnalysis.sunlightSource.publicationStatus : `R${sunlightRevision}`} · ${displayAnalysis.sunlightSource.analysisId ?? '분석 ID 없음'}`
                     : '선택 날짜 공개자료 없음'}
                 </dd>
                 <dt>NDVI 품질</dt>
                 <dd>
-                  {qualityLabel(displayAnalysis.ndvi.status)} ·{' '}
-                  {qualityLabel(displayAnalysis.ndviSourceStatus)}
+                  {referenceOnly
+                    ? '참고용 · 마스크 미확인'
+                    : `${qualityLabel(displayAnalysis.ndvi.status)} · ${qualityLabel(displayAnalysis.ndviSourceStatus)}`}
                 </dd>
                 <dt>일조 품질</dt>
                 <dd>
@@ -1890,19 +2036,15 @@ export function EnvironmentMonitor({
                 </dd>
                 <dt>일조 통계·COG 기준</dt>
                 <dd>
-                  {sunlightIdentityMatches
-                    ? '분석 ID·공개 리비전 일치'
-                    : dailyLoadError
-                      ? '일조 상세 자료 조회 실패'
-                      : '분석 버전 대조 대기 또는 불일치'}
+                  {!effectiveSimulationDate
+                    ? '비교할 일조 날짜 없음'
+                    : sunlightIdentityMatches
+                      ? '분석 ID·공개 리비전 일치'
+                      : dailyLoadError
+                        ? '일조 상세 자료 조회 실패'
+                        : '분석 버전 대조 대기 또는 불일치'}
                 </dd>
               </dl>
-              {displayAnalysis.ndviSourceStatus === 'REFERENCE_ONLY' && (
-                <p>
-                  공개 영상은 있으나 검수된 구간 통계가 없어 정식 집계에서
-                  제외했습니다.
-                </p>
-              )}
               {displayAnalysis.sunlightSource &&
                 displayAnalysis.sunlightSource.publicationStatus !==
                   'PUBLISHED' && (

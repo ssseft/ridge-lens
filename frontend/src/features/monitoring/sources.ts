@@ -40,7 +40,9 @@ export type MonitoringSources = {
 export type OpenImage = (mountain: string, source: NdviSource) => void;
 export function canMap(source: NdviSource) {
   return (
-    source.publicationStatus === 'PUBLISHED' &&
+    (source.publicationStatus === 'PUBLISHED' ||
+      (source.publicationStatus === 'REFERENCE_ONLY' &&
+        source.qualityStatus === 'UNKNOWN')) &&
     !!source.analysisId &&
     !!source.rasterUrl &&
     source.publicationRevision > 0

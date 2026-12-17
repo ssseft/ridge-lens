@@ -20,10 +20,15 @@ public record EnvironmentSelectionResponse(
     PublishedSource ndviSource,
     SunlightSource sunlightSource,
     Metric ndvi,
+    Metric referenceNdvi,
     Metric sunlight,
     Double sunlightExposureFraction) {
 
-  public record Observation(Double value, Double coverage, String status) {}
+  public record Observation(Double value, Double coverage, String status, Double referenceValue) {
+    public Observation(Double value, Double coverage, String status) {
+      this(value, coverage, status, null);
+    }
+  }
 
   public record Segment(String id, double lengthM, Observation ndvi, Observation sunlight) {}
 

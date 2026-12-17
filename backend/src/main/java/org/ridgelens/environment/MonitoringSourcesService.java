@@ -47,7 +47,7 @@ class MonitoringSourcesService {
                         source.provider(),
                         source.collection(),
                         source.itemId(),
-                        source.publicationStatus().equals("PUBLISHED")
+                        List.of("PUBLISHED", "REFERENCE_ONLY").contains(source.publicationStatus())
                             ? "/api/raster-assets/"
                                 + source.assetId()
                                 + "/content?revision="

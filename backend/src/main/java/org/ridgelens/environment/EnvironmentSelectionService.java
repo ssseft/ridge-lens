@@ -112,6 +112,9 @@ class EnvironmentSelectionService {
         ndviSource,
         sunSource,
         summarize(segments, Segment::ndvi, length),
+        "REFERENCE_ONLY".equals(ndviStatus)
+            ? summarize(segments, Segment::ndvi, length, true)
+            : null,
         summarize(segments, Segment::sunlight, length),
         daily == null ? null : daily.summary().exposureFraction());
   }
@@ -148,26 +151,41 @@ class EnvironmentSelectionService {
     throw ApiException.badRequest("Invalid segment ID");
   }
 
-  private static Observation ndviObservation(SelectionRow row, String sourceStatus) {
+  static Observation ndviObservation(SelectionRow row, String sourceStatus) {
     if (row == null)
       return new Observation(
           null, null, "READY".equals(sourceStatus) ? "UNAVAILABLE" : sourceStatus);
     Double value = row.mean();
     if (value == null || value < -1 || value > 1 || !Double.isFinite(value))
       return new Observation(null, row.coverage(), "UNAVAILABLE");
-    if ("verified".equalsIgnoreCase(row.quality()) && "verified".equalsIgnoreCase(row.meanStatus()))
+    if ("REFERENCE_ONLY".equals(sourceStatus)
+        && "unknown".equals(row.quality())
+        && "provisional".equals(row.meanStatus()))
+      return new Observation(null, null, "REFERENCE_ONLY", value);
+    if ("READY".equals(sourceStatus)
+        && "verified".equalsIgnoreCase(row.quality())
+        && "verified".equalsIgnoreCase(row.meanStatus()))
       return new Observation(value, row.coverage(), "READY");
     return new Observation(null, row.coverage(), "REFERENCE_ONLY");
   }
 
   static Metric summarize(
       List<Segment> segments, Function<Segment, Observation> measure, double totalLength) {
+    return summarize(segments, measure, totalLength, false);
+  }
+
+  static Metric summarize(
+      List<Segment> segments,
+      Function<Segment, Observation> measure,
+      double totalLength,
+      boolean reference) {
     double valid = 0;
     double weighted = 0;
     int count = 0;
     Map<Double, Double> distribution = new TreeMap<>();
     for (var segment : segments) {
-      var value = measure.apply(segment).value();
+      var observation = measure.apply(segment);
+      var value = reference ? observation.referenceValue() : observation.value();
       if (value == null) continue;
       double length = segment.lengthM();
       valid += length;
@@ -188,7 +206,9 @@ class EnvironmentSelectionService {
         count,
         valid,
         totalLength > 0 ? valid / totalLength : null,
-        count == 0 ? "UNAVAILABLE" : count == segments.size() ? "READY" : "PARTIAL",
+        count == 0
+            ? "UNAVAILABLE"
+            : reference ? "REFERENCE_ONLY" : count == segments.size() ? "READY" : "PARTIAL",
         values);
   }
 

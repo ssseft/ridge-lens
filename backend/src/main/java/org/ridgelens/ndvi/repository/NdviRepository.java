@@ -35,12 +35,15 @@ public class NdviRepository {
     return jdbc.query(
         """
         SELECT a.asset_id,a.observed_on,a.version,trim(a.sha256) AS sha256,
-               CAST(p.target->>'jobId' AS uuid) AS analysis_id,m.season,m.season_year,
+               j.id AS analysis_id,m.season,m.season_year,
                coalesce(p.revision,0) AS revision,v.algorithm_version,trim(v.config_hash) AS config_hash,
                a.quality_status,CASE
                  WHEN j.id IS NULL THEN 'REFERENCE_ONLY'
-                 WHEN j.request->>'trailHash' IS DISTINCT FROM ? OR
+                 WHEN v.algorithm_version IS NULL OR v.config_hash IS NULL OR
+                      j.request->>'trailHash' IS DISTINCT FROM ? OR
                       j.request->'asset'->>'sha256' IS DISTINCT FROM trim(a.sha256) OR
+                      (upper(a.quality_status)='UNKNOWN' AND
+                       j.request->'asset'->>'quality' IS DISTINCT FROM 'UNKNOWN') OR
                       v.algorithm_version IS DISTINCT FROM p.target->>'version' OR
                       trim(v.config_hash) IS DISTINCT FROM p.target->>'config' THEN 'VERSION_MISMATCH'
                  WHEN upper(a.quality_status)<>'APPLIED' THEN 'REFERENCE_ONLY'
@@ -77,7 +80,10 @@ public class NdviRepository {
   }
 
   public List<SelectionRow> selectionRows(String mountain, PublishedSource source, List<Long> ids) {
-    if (source == null || !source.status().equals("READY") || ids.isEmpty()) return List.of();
+    if (source == null || source.analysisId() == null || ids.isEmpty()) return List.of();
+    if (!source.status().equals("READY")
+        && !(source.status().equals("REFERENCE_ONLY") && "UNKNOWN".equals(source.quality())))
+      return List.of();
     return jdbc.query(
         """
         SELECT s.segment_id,s.mean_ndvi,s.valid_coverage,s.quality_mask_status,s.mean_status

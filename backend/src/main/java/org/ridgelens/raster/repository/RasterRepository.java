@@ -48,11 +48,15 @@ public class RasterRepository {
           CASE
             WHEN m.published AND p.revision IS NULL THEN 'LEGACY'
             WHEN m.published AND p.target->>'visible'='true'
-              AND j.reviewed_at IS NOT NULL AND upper(a.quality_status)='APPLIED'
+              AND j.reviewed_at IS NOT NULL
               AND j.request->>'trailHash'=trails.signature
               AND j.request->'asset'->>'sha256'=trim(a.sha256)
               AND v.algorithm_version=p.target->>'version'
-              AND trim(v.config_hash)=p.target->>'config' THEN 'PUBLISHED'
+              AND trim(v.config_hash)=p.target->>'config' THEN
+                CASE WHEN upper(a.quality_status)='APPLIED' THEN 'PUBLISHED'
+                     WHEN upper(a.quality_status)='UNKNOWN'
+                       AND j.request->'asset'->>'quality'='UNKNOWN' THEN 'REFERENCE_ONLY'
+                     ELSE 'VERSION_MISMATCH' END
             WHEN m.published THEN 'VERSION_MISMATCH'
             WHEN j.state='SUCCEEDED' AND j.reviewed_at IS NULL THEN 'UNREVIEWED'
             WHEN j.state='SUCCEEDED' AND j.reviewed_at IS NOT NULL THEN 'REVIEWED_NOT_PUBLISHED'
