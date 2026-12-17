@@ -81,14 +81,15 @@ class WeatherRepositoryLatestPostgisTest {
     var at = OffsetDateTime.parse(validAt);
     jdbc.update(
         """
-        INSERT INTO weather_sample(provider,kind,source_code,element,issued_at,valid_at,value,unit,
-          duration_minutes,status,raw_record)
-        VALUES('KMA',?,'108',?,?,?, ?,?,?,?,'{}')
+        INSERT INTO weather_sample(provider,kind,source_code,element,issued_at,valid_at,
+          collected_at,value,unit,duration_minutes,status,raw_record)
+        VALUES('KMA',?,'108',?,?,?,?, ?,?,?,?,'{}')
         """,
         kind,
         element,
         at,
         at,
+        at.plusMinutes(1),
         value,
         unit,
         minutes,
