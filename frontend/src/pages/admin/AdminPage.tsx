@@ -11,7 +11,7 @@ import './admin.css';
 
 const pages = {
   overview: '운영 현황',
-  inspection: '현장점검 관리',
+  inspection: '겨울철 점검·조치 관리',
   sources: '산 및 원천자료',
   satellite: '위성영상 관리',
   jobs: '분석 작업',
@@ -141,14 +141,6 @@ export function AdminPage({
 
   return (
     <main className={`admin-page admin-page--${page}`}>
-      {page === 'overview' && (
-        <header className="admin-title operations-heading">
-          <div>
-            <h1>운영 관리</h1>
-            <p>산별 원천자료와 분석 작업, 공개 상태를 한곳에서 확인합니다.</p>
-          </div>
-        </header>
-      )}
       {page !== 'inspection' && (
         <>
           <header className="admin-title">
@@ -157,7 +149,7 @@ export function AdminPage({
               <h1>{page === 'jobs' ? '비동기 분석 작업 관리' : pages[page]}</h1>
               <p className="admin-title-description">
                 {page === 'overview'
-                  ? '등록 자료와 분석 작업, 결과 공개 상태를 확인합니다.'
+                  ? '원천자료, 분석·검수 상태와 겨울철 점검 계획을 관리합니다.'
                   : page === 'jobs'
                     ? '분석 요청, 비동기 실행 상태 및 실패 사유를 관리합니다.'
                     : page === 'publication'
@@ -170,6 +162,13 @@ export function AdminPage({
 
             {page === 'overview' && (
               <div className="admin-actions">
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => setOpsTab('inspection')}
+                >
+                  겨울철 점검·조치 바로가기
+                </button>
                 <button
                   className="button button-primary"
                   type="button"
@@ -245,7 +244,7 @@ export function AdminPage({
                   ? '원천자료'
                   : tab === 'jobs'
                     ? '분석 작업 및 결과'
-                    : '현장점검 기록'}
+                    : '겨울철 점검·조치'}
               </button>
             ))}
           </nav>

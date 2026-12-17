@@ -111,9 +111,15 @@ export function App() {
   const [rankingCardChoice, setRankingCardChoice] = useState<RankingCardKind>();
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
   const admin = useAdminSession();
-  const [view, setView] = useState<
-    'monitor' | 'map' | 'detail' | 'segments' | 'routes' | 'admin'
+  const [requestedView, setView] = useState<
+    'monitor' | 'map' | 'detail' | 'segments' | 'routes' | 'admin' | 'login'
   >('monitor');
+  const view =
+    requestedView === 'login'
+      ? admin.session
+        ? 'monitor'
+        : 'admin'
+      : requestedView;
   const [mapLayer, setMapLayer] = useState<
     'trails' | 'ndvi' | 'sunlight' | 'ranking'
   >('trails');
@@ -316,7 +322,11 @@ export function App() {
       sessionPending={admin.pending || admin.session === undefined}
       onAnalysis={toMap}
       onAdmin={openAdmin}
-      onLogout={() => void admin.logout()}
+      onLogin={() => setView('login')}
+      onLogout={() => {
+        if (requestedView === 'login') setView('monitor');
+        void admin.logout();
+      }}
       analysisOpen={view !== 'map'}
       monitoringOpen={view === 'monitor'}
       loginOpen={view === 'admin' && admin.session === null}
@@ -331,7 +341,7 @@ export function App() {
           api={admin.api}
           signedIn={Boolean(admin.session)}
           sessionPending={admin.pending || admin.session === undefined}
-          onLogin={() => openAdmin('overview')}
+          onLogin={() => setView('login')}
           onMountainChange={(id) => {
             setSelection({ id });
             selectTrail(undefined);

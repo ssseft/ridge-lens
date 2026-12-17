@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Api } from '../../features/auth/adminApi';
 import { InspectionEditor } from '../../features/inspection/InspectionEditor';
+import { WinterManagement } from '../../features/inspection/WinterManagement';
 import './field-inspection.css';
 
 type InspectionView = 'planning' | 'records';
@@ -34,26 +35,24 @@ export function FieldInspectionPage({
       <header className="field-inspection-heading">
         <div>
           <p>
-            현장점검 관리 /{' '}
-            {view === 'planning'
-              ? '점검 대상 및 계획'
-              : '점검 기록 및 조치 이력'}
+            현장 관리 /{' '}
+            {view === 'planning' ? '겨울철 계획·조치' : '실제 점검 기록'}
           </p>
           <h1 id="field-inspection-title">
             {view === 'planning'
-              ? '점검 대상 선정 및 계획'
-              : '현장점검 및 조치 이력'}
+              ? '겨울철 점검 계획 및 조치 현황'
+              : '실제 현장 점검 기록'}
           </h1>
           <p>
             {view === 'planning'
-              ? '분석 후보를 검토하고 실제 점검 대상을 확정합니다.'
-              : '선택 구간의 관찰 결과, 조치 상태 및 검수 이력을 관리합니다.'}
+              ? '구간별 점검 일정을 세우고 제설·결빙 작업의 예정 및 진행 상태를 관리합니다.'
+              : '담당자가 입력한 실제 적설·결빙 관측과 조치 이력을 조회하고 기록합니다.'}
           </p>
         </div>
         <div className="field-inspection-actions">
-          <span>설계 예시</span>
+          <span>대상 산</span>
           <label>
-            대상 산
+            산 선택
             <select
               value={mountainId}
               onChange={(event) => onMountainChange(event.target.value)}
@@ -67,107 +66,65 @@ export function FieldInspectionPage({
             </select>
           </label>
           <button className="button" type="button" onClick={onBack}>
-            환경 분석
+            환경 분석으로 돌아가기
           </button>
         </div>
       </header>
 
-      <nav className="field-inspection-tabs" aria-label="현장점검 화면">
+      <nav className="field-inspection-tabs" aria-label="현장 관리 화면">
         <button
           type="button"
           aria-current={view === 'planning' ? 'page' : undefined}
           onClick={() => setView('planning')}
         >
-          점검 대상 및 계획
+          겨울철 계획·조치 관리
         </button>
         <button
           type="button"
           aria-current={view === 'records' ? 'page' : undefined}
           onClick={() => setView('records')}
         >
-          점검 기록 및 조치 이력
+          실제 점검 기록
         </button>
       </nav>
 
       {view === 'planning' ? (
-        <section
-          className="inspection-unavailable"
-          aria-labelledby="plan-title"
-        >
-          <div className="inspection-unavailable-heading">
-            <div>
-              <p className="inspection-eyebrow">계획 데이터</p>
-              <h3 id="plan-title">
-                점검 후보 및 계획 자료를 조회할 수 없습니다
-              </h3>
-            </div>
-            <span className="inspection-status">API 미제공</span>
-          </div>
-          <p>
-            현재 서버는 선택한 산·구간의 현장점검 기록과 조치 이력을 제공합니다.
-            분석 후보 목록, 점검 계획 등록·일정·담당자 관리는 아직 연결할 API가
-            없습니다.
-          </p>
-          <div className="inspection-plan-context">
-            <span>현재 산</span>
-            <strong>{mountainName || '산 선택 필요'}</strong>
-            <span>현재 선택 구간</span>
-            <strong>{segmentId ? `구간 ${segmentId}` : '선택되지 않음'}</strong>
-          </div>
-          {segmentId && (
-            <button
-              className="button button-primary"
-              type="button"
-              onClick={() => setView('records')}
-            >
-              선택 구간의 실제 점검 기록 보기
-            </button>
-          )}
-          {!segmentId && (
-            <button className="button" type="button" onClick={onBack}>
-              지도에서 구간 선택
-            </button>
-          )}
-          <div className="inspection-empty-plans">
-            <h3>등록된 점검 계획</h3>
-            <p>
-              계획 목록 API가 연결되면 등록된 계획과 진행 상태를 표시합니다.
-            </p>
-          </div>
-        </section>
-      ) : (
+        <WinterManagement
+          key={`${mountainId}/${segmentId ?? ''}`}
+          mountainId={mountainId}
+          mountainName={mountainName}
+          segmentId={segmentId}
+          api={api}
+        />
+      ) : segmentId ? (
         <>
-          {segmentId ? (
-            <>
-              <div className="inspection-target-line">
-                <span>대상 산</span>
-                <strong>{mountainName}</strong>
-                <span>선택 구간</span>
-                <strong>구간 {segmentId}</strong>
-              </div>
-              <InspectionEditor
-                key={`${mountainId}/${segmentId}`}
-                path={`/api/admin/mountains/${encodeURIComponent(mountainId)}/trails/${encodeURIComponent(segmentId)}/inspections`}
-                api={api}
-              />
-            </>
-          ) : (
-            <section className="inspection-empty-state">
-              <h3>기록을 조회할 구간을 선택하세요</h3>
-              <p>
-                지도에서 구간을 선택하면 해당 구간의 점검·조치 이력이
-                표시됩니다.
-              </p>
-              <button className="button" type="button" onClick={onBack}>
-                지도로 돌아가기
-              </button>
-            </section>
-          )}
+          <div className="inspection-target-line">
+            <span>대상 산</span>
+            <strong>{mountainName}</strong>
+            <span>선택 구간</span>
+            <strong>구간 {segmentId}</strong>
+          </div>
+          <InspectionEditor
+            key={`${mountainId}/${segmentId}`}
+            path={`/api/admin/mountains/${encodeURIComponent(mountainId)}/trails/${encodeURIComponent(segmentId)}/inspections`}
+            api={api}
+          />
           <p className="inspection-note">
-            관찰과 조치 시각은 한국시간으로 별도 저장합니다. 비공개 기록은 검수
-            전 공개되지 않습니다.
+            실제 관측과 조치 이력은 담당자가 입력한 내용만 저장됩니다. 이 기록은
+            위의 점검 계획 및 작업 상태와 별도로 관리됩니다.
           </p>
         </>
+      ) : (
+        <section className="inspection-empty-state">
+          <h3>실제 점검 기록을 볼 구간을 선택해 주세요</h3>
+          <p>
+            지도에서 구간을 선택한 뒤 현장 관리 화면을 열면 해당 구간의 실제
+            점검 이력을 확인하고 입력할 수 있습니다.
+          </p>
+          <button className="button" type="button" onClick={onBack}>
+            지도로 돌아가기
+          </button>
+        </section>
       )}
     </section>
   );

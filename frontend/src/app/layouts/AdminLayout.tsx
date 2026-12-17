@@ -8,6 +8,7 @@ export function AdminLayout({
   sessionPending,
   onAnalysis,
   onAdmin,
+  onLogin,
   onLogout,
   analysisOpen = false,
   monitoringOpen = false,
@@ -19,6 +20,7 @@ export function AdminLayout({
   sessionPending: boolean;
   onAnalysis: () => void;
   onAdmin: (section: AdminSection) => void;
+  onLogin: () => void;
   onLogout: () => void;
   analysisOpen?: boolean;
   monitoringOpen?: boolean;
@@ -101,7 +103,7 @@ export function AdminLayout({
               type="button"
               className="button"
               disabled={sessionPending}
-              onClick={signedIn ? onLogout : () => onAdmin('overview')}
+              onClick={signedIn ? onLogout : onLogin}
             >
               {signedIn ? '로그아웃' : '관리자 로그인'}
             </button>
