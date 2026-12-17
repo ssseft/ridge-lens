@@ -45,6 +45,9 @@ type Job = {
     assetId?: string;
     analysisJobId?: string;
     summary?: {
+      segmentCount?: number;
+      segmentsWithMean?: number;
+      qualityStatus?: string;
       quality?: {
         quality_ratio?: number;
         ndvi_ratio?: number;
@@ -76,6 +79,7 @@ function publication(s: NdviSource) {
 function SceneDetail({
   item,
   registered,
+  api,
   open,
   refreshJob,
   analysisJob,
@@ -86,9 +90,11 @@ function SceneDetail({
   onRetryRefresh,
   onRetryFinalize,
   onRetryAnalysis,
+  onChanged,
 }: {
   item: Scene;
   registered?: NdviSource;
+  api: Api;
   open: (asset: NdviSource) => void;
   refreshJob?: Job;
   analysisJob?: Job;
@@ -99,6 +105,7 @@ function SceneDetail({
   onRetryRefresh: (job: Job) => void;
   onRetryFinalize: (job: Job) => void;
   onRetryAnalysis: (job: Job) => void;
+  onChanged: () => void;
 }) {
   const bands = ['red', 'nir', 'scl'].filter((key) => item.assets[key]?.href);
   const processable = ['red', 'nir', 'scl'].every((key) =>
@@ -235,7 +242,143 @@ function SceneDetail({
           </button>
         </div>
       )}
+      {refreshJob?.state === 'SUCCEEDED' &&
+        refreshJob.appliedAt &&
+        refreshJob.result?.assetId && (
+          <section
+            className="sat-refresh-status"
+            aria-label="생성된 NDVI 산출물"
+          >
+            <h4>생성된 NDVI 결과</h4>
+            <Preview
+              key={refreshJob.id}
+              url={`/api/admin/jobs/${refreshJob.id}/ndvi-refresh/raster-content`}
+            />
+            {refreshJob.result.summary?.quality && (
+              <p>
+                AOI 유효 비율 ·{' '}
+                {typeof refreshJob.result.summary.quality.ndvi_ratio ===
+                'number'
+                  ? `${(refreshJob.result.summary.quality.ndvi_ratio * 100).toFixed(1)}%`
+                  : '계산 불가'}
+                {' · '}구름·그림자 마스크 적용 · 품질 기준 미확정
+              </p>
+            )}
+            {analysisJob?.state === 'SUCCEEDED' &&
+              analysisJob.result?.summary &&
+              typeof analysisJob.result.summary.segmentsWithMean === 'number' &&
+              typeof analysisJob.result.summary.segmentCount === 'number' && (
+                <p>
+                  구간 분석 · {analysisJob.result.summary.segmentsWithMean}/
+                  {analysisJob.result.summary.segmentCount}개 구간에서 NDVI 산출
+                </p>
+              )}
+            {analysisJob?.state === 'SUCCEEDED' && (
+              <CandidatePublication
+                api={api}
+                job={analysisJob}
+                source={registered}
+                onChanged={onChanged}
+              />
+            )}
+          </section>
+        )}
     </>
+  );
+}
+
+function CandidatePublication({
+  api,
+  job,
+  source,
+  onChanged,
+}: {
+  api: Api;
+  job: Job;
+  source?: NdviSource;
+  onChanged: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const published =
+    source &&
+    ['PUBLISHED', 'REFERENCE_ONLY'].includes(source.publicationStatus);
+
+  async function review() {
+    setPending(true);
+    setMessage('');
+    try {
+      await api(`/api/admin/jobs/${job.id}/review`, post());
+      setMessage('검수가 완료됐습니다. 확인 후 공개할 수 있습니다.');
+      onChanged();
+    } catch (error) {
+      setMessage(`검수 실패 · ${String(error)}`);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function publish() {
+    setPending(true);
+    setMessage('');
+    try {
+      const current = await api<{ revision: number }>(
+        `/api/admin/jobs/${job.id}/publication`,
+        { cache: 'no-store' },
+      );
+      await api(
+        `/api/admin/jobs/${job.id}/publish?expectedRevision=${current.revision}`,
+        post(),
+      );
+      setMessage(`공개 개정 R${current.revision + 1}이 적용됐습니다.`);
+      onChanged();
+    } catch (error) {
+      setMessage(
+        String(error).includes('(409)')
+          ? '공개 버전이 변경됐습니다. 새로고침 후 다시 확인하세요.'
+          : `공개 실패 · ${String(error)}`,
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="sat-review-actions">
+      <h4>검수 및 공개</h4>
+      {published ? (
+        <p role="status">
+          {source?.publicationStatus === 'REFERENCE_ONLY'
+            ? '참고용 공개'
+            : '공개'}{' '}
+          · R{source?.publicationRevision}
+        </p>
+      ) : job.reviewedAt ? (
+        <>
+          <p>검수 완료 · 아직 공개되지 않았습니다.</p>
+          <button
+            type="button"
+            className="sat-primary"
+            disabled={pending}
+            onClick={() => void publish()}
+          >
+            {pending ? '공개 처리 중…' : '검수 결과 공개'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p>NDVI 미리보기와 구간 분석 결과를 확인한 뒤 검수를 완료하세요.</p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void review()}
+          >
+            {pending ? '검수 처리 중…' : '산출물 검수 완료'}
+          </button>
+        </>
+      )}
+      {message && <p role="status">{message}</p>}
+    </div>
   );
 }
 export function SatellitePage({
@@ -570,6 +713,7 @@ export function SatellitePage({
               <SceneDetail
                 item={scene}
                 registered={sources.find((s) => matches(s, scene))}
+                api={api}
                 open={open}
                 refreshJob={refreshJob}
                 analysisJob={refreshAnalysisJob}
@@ -584,6 +728,7 @@ export function SatellitePage({
                   void finalizeRefresh(jobToRetry.id, true)
                 }
                 onRetryAnalysis={(jobToRetry) => void retryJob(jobToRetry)}
+                onChanged={refresh}
               />
             ) : !data ? (
               <p>보유 현황을 확인하세요.</p>
@@ -736,8 +881,8 @@ export function SatellitePage({
               />
             </details>
             <div className="sat-actions">
-              <button onClick={onOpenJobs}>작업 관리</button>
-              <button onClick={onOpenPublication}>결과 검수</button>
+              <button onClick={onOpenJobs}>전체 작업 이력</button>
+              <button onClick={onOpenPublication}>전체 검수·개정 관리</button>
             </div>
           </section>
         </aside>

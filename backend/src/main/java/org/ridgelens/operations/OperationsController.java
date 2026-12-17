@@ -8,8 +8,12 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.ridgelens.admin.AdminSessions;
+import org.ridgelens.raster.controller.RasterContent;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -92,6 +96,12 @@ class OperationsController {
   NdviRefreshRegistration.Result registerNdviRefresh(
       @PathVariable UUID id, HttpServletRequest request) throws Exception {
     return ndviRefresh.register(id, AdminSessions.actor(request));
+  }
+
+  @GetMapping("/jobs/{id}/ndvi-refresh/raster-content")
+  ResponseEntity<StreamingResponseBody> previewNdviRefresh(
+      @PathVariable UUID id, @RequestHeader HttpHeaders headers) throws IOException {
+    return RasterContent.response(ndviRefresh.previewPath(id), headers, null);
   }
 
   @PostMapping("/jobs/{id}/review")

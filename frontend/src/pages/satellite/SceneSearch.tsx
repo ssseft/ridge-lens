@@ -43,6 +43,29 @@ export function matches(s: NdviSource, item: Scene) {
   );
 }
 const size = 10;
+const cloudCoverOptions = [0, 20, 40, 60, 80, 100];
+
+function currentSeoulMonth() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  return year && month ? `${year}-${month}` : '';
+}
+
+function monthDateRange(yearMonth: string) {
+  const [year, month] = yearMonth.split('-').map(Number);
+  const endDate = new Date(0);
+  endDate.setUTCFullYear(year, month, 0);
+  return {
+    start: `${yearMonth}-01`,
+    end: `${yearMonth}-${String(endDate.getUTCDate()).padStart(2, '0')}`,
+  };
+}
+
 export function SceneSearch({
   api,
   mountain,
@@ -58,9 +81,9 @@ export function SceneSearch({
   selected?: Scene;
   onSelect: (scene?: Scene) => void;
 }) {
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [cloud, setCloud] = useState('');
+  const [latestAvailableMonth] = useState(currentSeoulMonth);
+  const [yearMonth, setYearMonth] = useState(latestAvailableMonth);
+  const [cloud, setCloud] = useState('40');
   const [result, setResult] = useState<Results>();
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
@@ -80,22 +103,17 @@ export function SceneSearch({
   async function search(cache: boolean, index = 0) {
     if (request.current) return;
     clear();
-    if (
-      !start ||
-      !end ||
-      start > end ||
-      Date.parse(end) - Date.parse(start) >= 366 * 86400000
-    ) {
-      setMessage('시작일부터 종료일까지 최대 366일을 선택하세요.');
+    if (!yearMonth) {
+      setMessage('검색할 연월을 선택하세요.');
       return;
     }
+    const { start, end } = monthDateRange(yearMonth);
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
     setCached(cache);
     setPage(index);
-    const params = new URLSearchParams({ start, end });
-    if (cloud) params.set('maxCloud', cloud);
+    const params = new URLSearchParams({ start, end, maxCloud: cloud });
     if (cache) {
       params.set('limit', String(size));
       params.set('offset', String(index * size));
@@ -136,6 +154,12 @@ export function SceneSearch({
     }
   }
   const total = result?.total ?? result?.items.length ?? 0;
+  const [currentYear, currentMonth] = latestAvailableMonth
+    .split('-')
+    .map(Number);
+  const [selectedYear, selectedMonth] = yearMonth.split('-');
+  const years = Array.from({ length: 5 }, (_, index) => currentYear - index);
+  const months = Array.from({ length: 12 }, (_, index) => index + 1);
   const rows = cached
     ? result?.items
     : result?.items.slice(page * size, (page + 1) * size);
@@ -159,42 +183,70 @@ export function SceneSearch({
         }}
       >
         <label>
-          시작일
-          <input
-            type="date"
+          검색 연도
+          <select
             required
-            value={start}
+            value={selectedYear}
             onChange={(e) => {
               clear();
-              setStart(e.target.value);
+              const nextYear = e.target.value;
+              const nextMonth =
+                Number(nextYear) === currentYear &&
+                Number(selectedMonth) > currentMonth
+                  ? String(currentMonth).padStart(2, '0')
+                  : selectedMonth;
+              setYearMonth(`${nextYear}-${nextMonth}`);
             }}
-          />
+          >
+            {years.map((year) => (
+              <option key={year} value={year}>
+                {year}년
+              </option>
+            ))}
+          </select>
         </label>
         <label>
-          종료일
-          <input
-            type="date"
+          검색 월
+          <select
             required
-            value={end}
+            value={selectedMonth}
             onChange={(e) => {
               clear();
-              setEnd(e.target.value);
+              setYearMonth(`${selectedYear}-${e.target.value}`);
             }}
-          />
+          >
+            {months.map((month) => {
+              const value = String(month).padStart(2, '0');
+              return (
+                <option
+                  key={value}
+                  value={value}
+                  disabled={
+                    Number(selectedYear) === currentYear && month > currentMonth
+                  }
+                >
+                  {month}월
+                </option>
+              );
+            })}
+          </select>
         </label>
         <label>
           최대 구름량 (%)
-          <input
-            type="number"
-            min="0"
-            max="100"
-            placeholder="전체"
+          <select
+            required
             value={cloud}
             onChange={(e) => {
               clear();
               setCloud(e.target.value);
             }}
-          />
+          >
+            {cloudCoverOptions.map((value) => (
+              <option key={value} value={value}>
+                {value}%
+              </option>
+            ))}
+          </select>
         </label>
         <button disabled={!mountain || pending} className="sat-primary">
           영상 검색
@@ -204,8 +256,9 @@ export function SceneSearch({
         </button>
       </form>
       <p>
-        {name} 임시 위성 검색 범위 · 한국시간 기준 최대 366일. 영상 검색 시 외부
-        카탈로그의 후보 정보를 수집해 저장합니다.
+        {name} 임시 위성 검색 범위 · 최근 5년 내 선택한 연월 전체를 한국시간
+        기준으로 검색합니다. 영상 검색 시 외부 카탈로그의 후보 정보를 수집해
+        저장합니다.
       </p>
       {message && <p role="alert">{message}</p>}
       <div role="status">

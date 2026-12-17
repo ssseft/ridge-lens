@@ -189,6 +189,14 @@ public class RasterRepository {
         assetId);
   }
 
+  public List<String> adminStorageKeys(String mountainId, UUID assetId) {
+    return jdbc.query(
+        "SELECT a.storage_key FROM raster_assets a JOIN mountain_raster_assets m USING(asset_id) WHERE a.asset_id=? AND a.dataset_key='NDVI' AND m.mountain_id=?",
+        (rs, row) -> rs.getString(1),
+        assetId,
+        mountainId);
+  }
+
   public List<RasterAssetRow> list(String mountainId, String type) {
     return jdbc.query(
         """

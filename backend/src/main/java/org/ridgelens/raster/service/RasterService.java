@@ -176,6 +176,14 @@ public class RasterService {
     return file;
   }
 
+  public Path adminContentPath(String mountainId, UUID assetId) {
+    var keys = repository.adminStorageKeys(mountainId, assetId);
+    if (keys.isEmpty()) throw ApiException.notFound();
+    Path file = rasterRoot.resolve(keys.get(0)).normalize();
+    if (!file.startsWith(rasterRoot) || !Files.isRegularFile(file)) throw ApiException.notFound();
+    return file;
+  }
+
   private static String required(JsonNode node, String key) {
     String value = node.path(key).asText("");
     if (value.isBlank()) throw ApiException.badRequest("Missing " + key);

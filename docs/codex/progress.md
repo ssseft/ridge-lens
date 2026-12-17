@@ -604,3 +604,14 @@ R01은 부분 완료다. R02에는 격리 볼륨의 두 산, 관악산 사계절
 - Docker 엔진 접근 및 관리자 브라우저 도구가 현재 실행되지 않아 V22 적용, Compose rebuild, 외부 STAC 밴드 다운로드, 실제 로그인·화면 end-to-end 및 Worker 결과 검증은 미실행이다. DB/래스터/공개 자료에는 변경을 가하지 않았다.
 
 - 후속 확인: `corepack pnpm format:check` 전체 통과, Python AST 구문 확인 통과, `git diff --check` 통과. `corepack pnpm typecheck`은 `frontend/node_modules/.pnpm/typescript.../tsc` 열기에서 `EPERM`으로 중단됐다. Gradle 검사는 임시 사용자 캐시로 다시 시도했지만 Gradle 9.7.1 배포본을 받는 네트워크 연결이 `Permission denied`로 차단되어 시작하지 못했다. 테스트는 요청되지 않아 실행하지 않았다.
+
+### 2026-12-17 · 위성영상 검색 조건의 연월 선택
+
+- 신규 위성영상 검색의 달력 입력을 연도·월 선택 박스로 바꿨다. 연도는 한국시간 기준 현재 연도와 직전 4년만 제공하고, 현재 연도의 미래 월은 비활성화한다. 선택한 월의 첫날과 말일을 기존 `start`·`end` 형식으로 전달한다. 최대 구름량은 0~100%를 20% 간격으로 고르고 기본값은 40%다. 백엔드 API 및 DB 변경은 없다.
+- `docker compose up --build -d --wait frontend` 완료 후 DB·백엔드·프론트엔드 health 확인. 컨테이너 내 `pnpm build`와 수정 파일 ESLint·Prettier 검사는 통과했다. 전체 `pnpm lint`는 이번 변경과 무관한 기존 `SatellitePage.tsx`의 React effect/ref 규칙 위반 3건으로 실패했다. `git diff --check` 통과. 테스트 스위트와 브라우저 조작은 실행하지 않았다.
+
+### 2026-12-18 · 후보 NDVI 생성부터 검수·공개까지 한 화면으로 연결
+
+- 선택한 위성 후보 상세에서 NDVI 생성 상태와 실패 재시도를 유지하면서, 등록된 미공개 COG 미리보기·AOI 유효 비율·구간별 산출 개수를 표시한다. 구간 분석이 성공하면 같은 상세에서 산출물 검수와 공개를 순서대로 진행하고 공개 개정을 확인할 수 있다. 기존 작업 생성·Worker·분석·검수 및 공개 계약은 유지했다.
+- 검수 전 NDVI 확인을 위해 관리자 인증이 필요한 `/api/admin/jobs/{id}/ndvi-refresh/raster-content` 경로를 추가했다. 성공 및 등록된 NDVI_REFRESH 작업의 자산이 같은 산에 연결된 경우만 스트리밍한다. 공개 래스터 경로의 접근 조건은 바꾸지 않았다. DB·Flyway 변경은 없다.
+- 백엔드 `spotlessCheck bootJar` 통과. `docker compose up --build -d --wait frontend` 및 DB·백엔드·프론트엔드 health 통과. 컨테이너 `pnpm build`와 수정 화면 Prettier 검사는 통과했다. 미인증 프리뷰 요청은 401을 반환했다. 수정 화면 ESLint는 기존 `SatellitePage.tsx`의 effect/ref 규칙 위반 3건으로 실패했다. 인증된 실제 래스터 프리뷰와 브라우저 화면은 Computer Use 브라우저 호스트가 unavailable이고 Chrome 창이 최소화 상태라 확인하지 못했다. 테스트 스위트는 실행하지 않았다.

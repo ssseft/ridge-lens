@@ -61,6 +61,19 @@ class NdviRefreshRegistration {
     return new Result(raster.assetId(), analysisJob.toString(), "UNCONFIRMED");
   }
 
+  Path previewPath(UUID id) {
+    var job = jobs.get(id, false);
+    if (!job.kind().equals("NDVI_REFRESH")
+        || !job.state().equals("SUCCEEDED")
+        || job.appliedAt() == null) throw ApiException.notFound();
+    String assetId = job.result() == null ? "" : job.result().path("assetId").asText("");
+    try {
+      return rasters.adminContentPath(job.mountainId(), UUID.fromString(assetId));
+    } catch (IllegalArgumentException exception) {
+      throw ApiException.notFound();
+    }
+  }
+
   private Result registered(tools.jackson.databind.JsonNode result) {
     if (result == null || !result.hasNonNull("assetId") || !result.hasNonNull("analysisJobId"))
       throw ApiException.conflict("NDVI registration result is incomplete");

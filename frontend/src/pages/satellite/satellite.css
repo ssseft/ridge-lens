@@ -207,6 +207,20 @@
 .sat-refresh-status button {
   justify-self: start;
 }
+.sat-refresh-status h4 {
+  margin: 0;
+  color: #1b302b;
+}
+.sat-review-actions {
+  display: grid;
+  gap: 0.55em;
+  padding-top: 0.8em;
+  border-top: 1px solid #dce9e1;
+}
+.sat-review-actions h4,
+.sat-review-actions p {
+  margin: 0;
+}
 .sat-panel dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
