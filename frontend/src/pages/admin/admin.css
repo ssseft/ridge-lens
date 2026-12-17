@@ -469,7 +469,7 @@
 
 .admin-login {
   display: grid;
-  grid-template-columns: minmax(0, 0.7fr) minmax(28rem, 1fr);
+  grid-template-columns: minmax(0, 48.4375fr) minmax(28rem, 51.5625fr);
   gap: 0;
   width: 100%;
   max-width: none;
@@ -483,22 +483,22 @@
   flex-direction: column;
   justify-content: center;
   min-height: 100%;
-  padding: clamp(2rem, 7vw, 8rem);
+  padding: clamp(2rem, 3.9vw, 6.25rem);
   border-radius: 0;
-  background: var(--color-forest-950);
+  background: #174c3c;
 }
 
 .admin-login-brand strong {
   margin-bottom: 3rem;
   color: white;
-  font-size: var(--font-body);
-  letter-spacing: 0.08em;
+  font-size: clamp(2rem, 2.05vw, 3.25rem);
+  letter-spacing: 0;
 }
 
 .admin-login-brand h1 {
   margin: 0 0 1rem;
   color: white;
-  font-size: clamp(2rem, 3.4vw, 3.5rem);
+  font-size: clamp(2rem, 2.55vw, 4.05rem);
   line-height: 1.25;
 }
 
@@ -518,17 +518,37 @@
 .admin-login-panel {
   display: grid;
   place-items: center;
-  padding: 2rem;
+  padding: clamp(1rem, 5.7vw, 9rem);
 }
 
 .admin-login-form {
   display: grid;
   gap: 0.5rem;
-  width: min(100%, 37.5rem);
+  width: min(100%, 55rem);
   padding: clamp(1.5rem, 3vw, 2.5rem);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
+}
+.admin-login-eyebrow {
+  color: var(--color-muted);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.operations-heading {
+  margin-bottom: 0.5rem;
+}
+.operations-tabs {
+  margin-block: 1rem;
+}
+.operations-tabs [aria-current='page'] {
+  color: #174c3c;
+  background: #e3f0e8;
+  border-color: #a7c8b4;
+}
+.operations-shortcuts {
+  justify-content: flex-end;
+  margin-top: 1rem;
 }
 
 .admin-login-form h2 {

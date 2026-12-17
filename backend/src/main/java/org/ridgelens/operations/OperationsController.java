@@ -54,6 +54,11 @@ class OperationsController {
     return jobs.list();
   }
 
+  @GetMapping("/jobs/publication-summary")
+  AnalysisPublication.Summary publicationSummary(@RequestParam(defaultValue = "") String mountain) {
+    return publication.summary(mountain);
+  }
+
   @GetMapping("/jobs/{id}/attempts")
   List<?> attempts(@PathVariable UUID id) {
     return jobs.attempts(id);
