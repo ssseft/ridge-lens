@@ -135,6 +135,7 @@ export function TrailMap({
         ],
       },
       visible: false,
+      preload: 1,
     });
     const map = new Map({
       target: target.current,
@@ -229,7 +230,7 @@ export function TrailMap({
         },
       ],
       normalize: false,
-      interpolate: false,
+      interpolate: true,
       transition: 0,
     });
     const fail = () => {

@@ -338,7 +338,7 @@ function MonitoringMap({
       source: trailSource,
       style: styleTrail,
     });
-    const ndviLayer = new WebGLTileLayer({ visible: false });
+    const ndviLayer = new WebGLTileLayer({ visible: false, preload: 1 });
     const sunlightLayer = new WebGLTileLayer({ visible: false });
     const aoiLayer = new VectorLayer({
       source: aoiSource,
@@ -493,7 +493,7 @@ function MonitoringMap({
         },
       ],
       normalize: false,
-      interpolate: false,
+      interpolate: true,
       transition: 0,
     });
     const handleChange = () => {
