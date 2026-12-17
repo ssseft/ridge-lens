@@ -125,7 +125,7 @@ export function SceneSearch({
           String(error).includes('(409)')
             ? '이 산의 검색이 진행 중입니다. 완료 후 저장 후보를 확인하세요.'
             : String(error).includes('(400)')
-              ? '산의 분석 영역과 검색 조건을 확인하세요.'
+              ? '위성 검색 범위와 검색 조건을 확인하세요.'
               : '후보를 조회하지 못했습니다. 잠시 후 다시 시도하세요.',
         );
     } finally {
@@ -204,7 +204,7 @@ export function SceneSearch({
         </button>
       </form>
       <p>
-        {name} 등록 영역 · 한국시간 기준 최대 366일. 영상 검색 시 외부
+        {name} 임시 위성 검색 범위 · 한국시간 기준 최대 366일. 영상 검색 시 외부
         카탈로그의 후보 정보를 수집해 저장합니다.
       </p>
       {message && <p role="alert">{message}</p>}

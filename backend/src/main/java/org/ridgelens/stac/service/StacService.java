@@ -118,8 +118,10 @@ public class StacService {
     mountains.requireMountain(mountain);
     String aoi =
         jdbc.queryForObject(
-            "SELECT ST_AsGeoJSON(analysis_area) FROM mountains WHERE id=?", String.class, mountain);
-    if (aoi == null) throw ApiException.badRequest("Mountain has no analysis AOI");
+            "SELECT ST_AsGeoJSON(stac_search_area) FROM mountains WHERE id=?",
+            String.class,
+            mountain);
+    if (aoi == null) throw ApiException.badRequest("Mountain has no satellite search AOI");
     if (!collecting.add(mountain)) throw ApiException.conflict("Search already running");
     try {
       var query = json.createObjectNode();
@@ -275,7 +277,7 @@ public class StacService {
       ), saved AS (
         INSERT INTO stac_items(provider,collection,item_id,datetime,cloud_cover,footprint,properties,assets,item)
         SELECT 'earth-search',?,?,?::timestamptz,?,geom,?::jsonb,?::jsonb,?::jsonb
-        FROM candidate WHERE ST_IsValid(geom) AND ST_Intersects(geom,(SELECT analysis_area FROM mountains WHERE id=?))
+        FROM candidate WHERE ST_IsValid(geom) AND ST_Intersects(geom,(SELECT stac_search_area FROM mountains WHERE id=?))
         ON CONFLICT(provider,collection,item_id) DO UPDATE SET datetime=excluded.datetime,
           cloud_cover=excluded.cloud_cover,footprint=excluded.footprint,properties=excluded.properties,
           assets=excluded.assets,item=excluded.item
