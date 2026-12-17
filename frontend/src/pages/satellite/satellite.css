@@ -187,6 +187,19 @@
 .sat-detail > .sat-primary {
   width: 100%;
 }
+.sat-progress-status {
+  display: grid;
+  gap: 0.45em;
+  margin: 0.9em 0;
+  color: #245b45;
+  font-weight: 600;
+}
+.sat-progress-status progress {
+  display: block;
+  width: 100%;
+  height: 0.55rem;
+  accent-color: #27865e;
+}
 .sat-refresh-status {
   display: grid;
   gap: 0.55em;
@@ -210,16 +223,6 @@
 .sat-refresh-status h4 {
   margin: 0;
   color: #1b302b;
-}
-.sat-review-actions {
-  display: grid;
-  gap: 0.55em;
-  padding-top: 0.8em;
-  border-top: 1px solid #dce9e1;
-}
-.sat-review-actions h4,
-.sat-review-actions p {
-  margin: 0;
 }
 .sat-panel dl {
   display: grid;

@@ -48,12 +48,14 @@ class NdviRefreshRegistration {
                 UUID.fromString(raster.assetId()),
                 null,
                 null,
-                null),
+                null,
+                job.request().path("automaticPublication").asBoolean(false)),
             actor);
     ObjectNode result = (ObjectNode) job.result().deepCopy();
     result.put("assetId", raster.assetId());
     result.put("analysisJobId", analysisJob.toString());
     result.put("qualityThresholdStatus", "UNCONFIRMED");
+    result.put("automaticPublication", job.request().path("automaticPublication").asBoolean(false));
     db.update(
         "UPDATE analysis_jobs SET applied_at=now(),result=CAST(? AS jsonb),updated_at=now() WHERE id=?",
         result.toString(),

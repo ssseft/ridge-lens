@@ -116,10 +116,11 @@ def intake(db, mountain, request, snapshot, dir):
     draft = request["draft"]
     exists = db.execute("SELECT 1 FROM mountains WHERE id=%s", (mountain,)).fetchone() is not None
     point = Point(draft["longitude"], draft["latitude"])
-    if draft.get("analysisArea"):
-        area = shape(draft["analysisArea"])
-        if area.geom_type not in {"Polygon", "MultiPolygon"} or not area.is_valid or not area.covers(point) or not box(-180, -90, 180, 90).covers(area):
-            raise ValueError("Invalid WGS84 analysis area or representative point outside it")
+    for area_name in ("analysisArea", "stacSearchArea"):
+        if draft.get(area_name):
+            area = shape(draft[area_name])
+            if area.geom_type not in {"Polygon", "MultiPolygon"} or not area.is_valid or not area.covers(point) or not box(-180, -90, 180, 90).covers(area):
+                raise ValueError(f"Invalid WGS84 {area_name} or representative point outside it")
     hashes, rows, tiles, tile_metadata = {}, [], [], []
     archives = draft.get("trails") or []
     if archives:

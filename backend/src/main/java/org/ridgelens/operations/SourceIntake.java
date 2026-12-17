@@ -57,15 +57,17 @@ class SourceIntake {
       var area = draft.path("analysisArea");
       db.update(
           """
-          INSERT INTO mountains(id,name,longitude,latitude,elevation_m,analysis_area)
-          VALUES(?,?,?,?,?,ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(?),4326)))
+          INSERT INTO mountains(id,name,longitude,latitude,elevation_m,analysis_area,stac_search_area)
+          VALUES(?,?,?,?,?,ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(?),4326)),
+              ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(?),4326)))
           """,
           job.mountainId(),
           draft.path("name").asText(),
           draft.path("longitude").asDouble(),
           draft.path("latitude").asDouble(),
           draft.path("elevationM").isNumber() ? draft.path("elevationM").asDouble() : null,
-          area.isObject() ? area.toString() : null);
+          area.isObject() ? area.toString() : null,
+          draft.path("stacSearchArea").isObject() ? draft.path("stacSearchArea").toString() : null);
     }
     if (!java.util.Objects.equals(
         jobs.trailHash(job.mountainId()), report.path("trailHash").asText(null)))

@@ -67,6 +67,14 @@ class OperationsController {
     return jobs.list();
   }
 
+  @GetMapping("/jobs/page")
+  AnalysisJobs.Page jobPage(
+      @RequestParam(defaultValue = "") String mountain,
+      @RequestParam(defaultValue = "jobs") String panel,
+      @RequestParam(defaultValue = "0") int page) {
+    return jobs.page(mountain, panel, page);
+  }
+
   @GetMapping("/jobs/publication-summary")
   AnalysisPublication.Summary publicationSummary(@RequestParam(defaultValue = "") String mountain) {
     return publication.summary(mountain);
@@ -107,6 +115,12 @@ class OperationsController {
   @PostMapping("/jobs/{id}/review")
   void review(@PathVariable UUID id, HttpServletRequest request) {
     publication.review(id, AdminSessions.actor(request));
+  }
+
+  @PostMapping("/jobs/{id}/ndvi-auto-publish")
+  AnalysisPublication.Publication publishGeneratedNdvi(
+      @PathVariable UUID id, HttpServletRequest request) {
+    return publication.publishGeneratedNdvi(id, AdminSessions.actor(request));
   }
 
   @GetMapping("/jobs/{id}/publication")

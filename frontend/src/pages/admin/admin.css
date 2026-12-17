@@ -189,6 +189,33 @@
   min-width: 10rem;
 }
 
+.admin-source-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.admin-source-target {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 600;
+}
+
+.admin-source-target select {
+  min-width: 14rem;
+}
+
+.source-upload-notice {
+  color: var(--color-forest-700);
+  font-size: var(--font-caption);
+}
+
 .admin-dashboard,
 .admin-jobs,
 .admin-source-page {
@@ -346,14 +373,6 @@
   font-weight: 700;
 }
 
-.admin-jobs > .admin-metrics {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-.admin-jobs--publication > .admin-metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .admin-job-filters {
   display: flex;
   align-items: end;
@@ -373,12 +392,80 @@
   min-width: 6rem;
 }
 
+.analysis-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.analysis-tab {
+  padding: 0.8rem 1.25rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: var(--font-body);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.analysis-tab.active {
+  border-bottom-color: var(--color-info);
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.admin-analysis-workspace {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.admin-analysis-panel {
+  min-width: 0;
+  padding-top: 1rem;
+}
+
+.admin-analysis-panel[hidden] {
+  display: none;
+}
+
 .admin-job-list > header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.admin-job-list h2 {
+  margin: 0 0 0.35rem;
+  font-size: var(--font-heading-2);
+}
+
+.admin-job-linked-analysis {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--color-muted);
 }
 
 .admin-job-list > header > p {
   margin: 0;
+}
+
+.admin-jobs--sources .admin-job-list {
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.admin-job-list .admin-table {
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-table {
@@ -390,6 +477,30 @@
   min-width: 48rem;
 }
 
+.admin-job-list .analysis-table {
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-job-list .analysis-table :is(th, td) {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.admin-job-list .analysis-table th {
+  color: var(--color-muted);
+  background: var(--color-canvas);
+  font-weight: 600;
+}
+
+.admin-job-list .analysis-table td {
+  color: var(--color-ink);
+}
+
+.admin-job-list .analysis-table tbody tr:hover {
+  background: var(--color-canvas);
+}
+
 .admin-table th,
 .admin-table td {
   padding: 0.75rem;
@@ -397,10 +508,233 @@
 }
 
 .admin-job-workbench {
+  display: block;
+}
+
+.admin-job-state,
+.admin-job-progress {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.8fr);
-  align-items: start;
-  gap: 1.25rem;
+  gap: 0.35rem;
+}
+
+.admin-job-state {
+  justify-items: start;
+}
+
+.admin-job-progress {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.admin-job-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 3.5rem;
+  height: 0.75rem;
+}
+
+.admin-job-indicator::before {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: var(--color-border);
+  content: '';
+}
+
+.admin-job-indicator > span {
+  z-index: 1;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1px solid var(--color-info);
+  border-radius: 50%;
+  background: var(--color-surface);
+  animation: admin-job-dot-pulse 1.2s ease-in-out infinite;
+}
+
+.admin-job-indicator > span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.admin-job-indicator > span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.admin-job-indicator > span:nth-child(4) {
+  animation-delay: 0.6s;
+}
+
+@keyframes admin-job-dot-pulse {
+  0%,
+  19%,
+  100% {
+    background: var(--color-surface);
+    transform: scale(0.85);
+  }
+
+  5%,
+  14% {
+    background: var(--color-info);
+    transform: scale(1.1);
+  }
+}
+
+.admin-job-detail-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  color: var(--color-forest-700);
+  font-weight: 600;
+}
+
+.admin-job-detail-waiting {
+  color: var(--color-muted);
+}
+
+.admin-job-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-job-empty p {
+  margin: 0;
+}
+
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.9rem;
+}
+
+.admin-pagination p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.admin-pagination nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.admin-pagination button {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.6rem;
+}
+
+.admin-pagination button[aria-current='page'] {
+  border-color: var(--color-info);
+  color: var(--color-on-primary);
+  background: var(--color-info);
+}
+
+.admin-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.admin-request-dialog,
+.source-upload-dialog {
+  width: min(52rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 1.25rem;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  box-shadow: 0 1.5rem 5rem rgb(12 32 25 / 28%);
+}
+
+.admin-request-dialog::backdrop,
+.source-upload-dialog::backdrop {
+  background: rgb(9 23 18 / 52%);
+  backdrop-filter: blur(2px);
+}
+
+.admin-request-dialog form,
+.source-upload-dialog form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.admin-request-dialog form label,
+.source-upload-dialog form label {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.admin-request-dialog header,
+.source-upload-dialog header,
+.admin-request-dialog footer,
+.source-upload-dialog footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-request-dialog header h2,
+.source-upload-dialog header h2 {
+  margin: 0 0 0.4rem;
+}
+
+.admin-request-dialog header p,
+.source-upload-dialog header p {
+  margin: 0 0 0.4rem;
+  color: var(--color-muted);
+}
+
+.admin-request-dialog footer,
+.source-upload-dialog footer {
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+.source-upload-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.source-upload-dialog legend {
+  padding-inline: 0.35rem;
+  font-weight: 700;
+}
+
+.source-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem 1rem;
+}
+
+.source-upload-target {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-control);
+  color: var(--color-forest-700);
+  background: var(--color-canvas);
+  font-weight: 700;
+}
+
+.source-upload-help {
+  margin: 0;
+  padding: 0.8rem;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: var(--color-canvas);
+  line-height: 1.5;
 }
 
 .admin-request-form textarea,
@@ -543,9 +877,11 @@
   background: #e3f0e8;
   border-color: #a7c8b4;
 }
-.operations-shortcuts {
-  justify-content: flex-end;
-  margin-top: 1rem;
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-job-indicator > span {
+    animation: none;
+  }
 }
 
 .admin-login-form h2 {
@@ -604,6 +940,22 @@
     grid-template-columns: 1fr;
   }
 
+  .admin-source-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-source-target {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-source-target select,
+  .admin-source-controls > button {
+    min-width: 0;
+    width: 100%;
+  }
+
   .admin-target {
     float: none;
     margin: 0 0 1rem;
@@ -613,6 +965,10 @@
 @media (max-width: 42rem) {
   .admin-source-page,
   .admin-login {
+    grid-template-columns: 1fr;
+  }
+
+  .source-upload-grid {
     grid-template-columns: 1fr;
   }
 

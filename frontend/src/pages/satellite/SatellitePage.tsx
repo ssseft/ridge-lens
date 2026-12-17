@@ -1,6 +1,5 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { post, type Api } from '../../features/auth/adminApi';
-import { NdviRegistration } from '../../features/raster/NdviRegistration';
 import {
   canMap,
   seasonName,
@@ -26,7 +25,7 @@ const states: Record<string, string> = {
   RUNNING: '분석 중',
   QUEUED: '분석 대기',
   CANCELLED: '취소',
-  SUCCEEDED: '분석 완료',
+  SUCCEEDED: '완료',
 };
 const seasons = Object.keys(seasonName) as Season[];
 type Job = {
@@ -38,6 +37,7 @@ type Job = {
   reviewedAt: string | null;
   appliedAt: string | null;
   request: {
+    automaticPublication?: boolean;
     asset?: { id: string };
     scene?: { provider: string; collection: string; itemId: string };
   };
@@ -76,42 +76,74 @@ function quality(s: NdviSource) {
 function publication(s: NdviSource) {
   return states[s.publicationStatus] ?? s.publicationStatus;
 }
+function rasterPreviewUrl(mountain: string, source: NdviSource) {
+  return canMap(source)
+    ? source.rasterUrl
+    : `/api/admin/mountains/${encodeURIComponent(mountain)}/raster-assets/${encodeURIComponent(source.assetId)}/content`;
+}
 function SceneDetail({
   item,
   registered,
-  api,
-  open,
   refreshJob,
   analysisJob,
   processing,
   finishing,
   finalizeError,
+  automaticApplyError,
+  onRetryAutomaticApply,
+  message,
   onProcess,
-  onRetryRefresh,
-  onRetryFinalize,
-  onRetryAnalysis,
-  onChanged,
+  onOpenJobs,
 }: {
   item: Scene;
   registered?: NdviSource;
-  api: Api;
-  open: (asset: NdviSource) => void;
   refreshJob?: Job;
   analysisJob?: Job;
   processing: boolean;
   finishing: boolean;
   finalizeError?: string;
+  automaticApplyError?: string;
+  onRetryAutomaticApply: () => void;
+  message: string;
   onProcess: (item: Scene) => void;
-  onRetryRefresh: (job: Job) => void;
-  onRetryFinalize: (job: Job) => void;
-  onRetryAnalysis: (job: Job) => void;
-  onChanged: () => void;
+  onOpenJobs: () => void;
 }) {
   const bands = ['red', 'nir', 'scl'].filter((key) => item.assets[key]?.href);
   const processable = ['red', 'nir', 'scl'].every((key) =>
     Boolean(item.assets[key]?.href),
   );
+  const legacyUnapplied = Boolean(
+    registered &&
+    !canMap(registered) &&
+    refreshJob?.appliedAt &&
+    analysisJob?.state === 'SUCCEEDED' &&
+    !analysisJob.appliedAt &&
+    !analysisJob.request.automaticPublication,
+  );
   const cloud = item.properties['eo:cloud_cover'];
+  const automaticApplyPending = Boolean(
+    analysisJob?.state === 'SUCCEEDED' &&
+    analysisJob.request.automaticPublication &&
+    !analysisJob.appliedAt &&
+    !automaticApplyError,
+  );
+  const analysisPending =
+    analysisJob?.state === 'QUEUED' || analysisJob?.state === 'RUNNING';
+  const showProgress =
+    processing || finishing || analysisPending || automaticApplyPending;
+  const progressMessage = finishing
+    ? 'NDVI 등록 및 구간 분석 작업 연결 중'
+    : analysisJob?.state === 'QUEUED'
+      ? '구간 분석 작업 대기 중'
+      : analysisJob?.state === 'RUNNING'
+        ? '등산로 구간 분석 중'
+        : automaticApplyPending
+          ? '완료된 분석을 환경 지도에 반영 중'
+          : refreshJob?.state === 'QUEUED'
+            ? 'NDVI 생성 작업 대기 중'
+            : refreshJob?.state === 'RUNNING'
+              ? '위성영상 수집 및 NDVI 생성 중'
+              : 'NDVI 생성 요청 중';
   return (
     <>
       <h3>
@@ -144,13 +176,17 @@ function SceneDetail({
         <dt>영상 식별자</dt>
         <dd>{item.id}</dd>
       </dl>
-      {registered ? (
-        <button className="sat-primary" onClick={() => open(registered)}>
-          등록된 NDVI 확인
-        </button>
-      ) : (
-        <p>연결된 NDVI가 없습니다.</p>
+      {showProgress && (
+        <div className="sat-progress-status" role="status" aria-live="polite">
+          <progress
+            aria-label="NDVI 처리 진행 상태"
+            aria-valuetext={progressMessage}
+          />
+          <span>{progressMessage}</span>
+        </div>
       )}
+      {!registered && <p>연결된 NDVI가 없습니다.</p>}
+      {!refreshJob && message && <p role="alert">{message}</p>}
       {refreshJob ? (
         <div className="sat-refresh-status" aria-live="polite">
           <strong>
@@ -163,13 +199,13 @@ function SceneDetail({
                   : refreshJob.state === 'CANCELLED'
                     ? 'NDVI 생성 취소'
                     : refreshJob.appliedAt
-                      ? 'NDVI 등록 및 구간 분석 요청 완료'
+                      ? 'NDVI 등록 완료 · 구간 분석 작업 자동 연결 완료'
                       : finishing
-                        ? 'NDVI 생성 완료 · 등록 및 분석 요청 중'
-                        : 'NDVI 생성 완료 · 등록 연결 중'}
+                        ? 'NDVI 생성 완료 · 등록 및 구간 분석 자동 연결 중'
+                        : 'NDVI 생성 완료 · 다음 단계 자동 연결 중'}
           </strong>
           {refreshJob.state === 'QUEUED' && (
-            <p>대기 상태가 계속되면 분석 작업 Worker 실행 여부를 확인하세요.</p>
+            <p>NDVI 생성 작업이 처리 순서를 기다리고 있습니다.</p>
           )}
           {refreshJob.state === 'FAILED' && refreshJob.error && (
             <p role="alert">{refreshJob.error}</p>
@@ -183,36 +219,58 @@ function SceneDetail({
             </p>
           )}
           {analysisJob && (
-            <p>
+            <p role={analysisJob.error ? 'alert' : 'status'}>
               구간 분석 · {states[analysisJob.state] ?? analysisJob.state}
-              {analysisJob.state === 'SUCCEEDED' ? ' · 검수 대기' : ''}
+              {analysisJob.state === 'SUCCEEDED'
+                ? analysisJob.appliedAt
+                  ? ' · 환경 지도 자동 반영 완료'
+                  : analysisJob.request.automaticPublication
+                    ? ' · 결과 확인 후 환경 지도 자동 반영 중'
+                    : ' · 운영 관리에서 결과 확인 가능'
+                : ''}
               {analysisJob.error ? ` · ${analysisJob.error}` : ''}
             </p>
           )}
-          {finalizeError && (
-            <p role="alert">등록·분석 연결 실패 · {finalizeError}</p>
-          )}
-          {refreshJob.state === 'FAILED' || refreshJob.state === 'CANCELLED' ? (
-            <button type="button" onClick={() => onRetryRefresh(refreshJob)}>
-              생성 재시도
-            </button>
-          ) : null}
-          {refreshJob.state === 'SUCCEEDED' &&
-            !refreshJob.appliedAt &&
-            finalizeError && (
-              <button type="button" onClick={() => onRetryFinalize(refreshJob)}>
-                등록·분석 연결 재시도
+          {automaticApplyError && (
+            <>
+              <p role="alert">
+                환경 지도 자동 반영 실패 · {automaticApplyError}
+              </p>
+              <button type="button" onClick={onRetryAutomaticApply}>
+                자동 반영 재시도
               </button>
-            )}
-          {analysisJob &&
-            ['FAILED', 'CANCELLED'].includes(analysisJob.state) && (
+            </>
+          )}
+          {legacyUnapplied && (
+            <>
+              <p>
+                이전 작업은 구간 분석까지 완료됐지만 지도 적용 단계가 연결되기
+                전에 끝났습니다. 새 자동 처리 흐름으로 이어서 반영할 수
+                있습니다.
+              </p>
               <button
                 type="button"
-                onClick={() => onRetryAnalysis(analysisJob)}
+                className="sat-primary"
+                disabled={processing || !processable}
+                onClick={() => onProcess(item)}
               >
-                구간 분석 재시도
+                이 후보 다시 처리해 환경 지도에 반영
               </button>
-            )}
+            </>
+          )}
+          {finalizeError && (
+            <p role="alert">등록·구간 분석 자동 연결 실패 · {finalizeError}</p>
+          )}
+          {(refreshJob.state === 'FAILED' ||
+            refreshJob.state === 'CANCELLED' ||
+            finalizeError ||
+            automaticApplyError ||
+            analysisJob?.state === 'FAILED' ||
+            analysisJob?.state === 'CANCELLED') && (
+            <button type="button" onClick={onOpenJobs}>
+              운영 관리에서 작업 확인
+            </button>
+          )}
         </div>
       ) : registered ? (
         <div className="sat-refresh-status">
@@ -224,8 +282,8 @@ function SceneDetail({
       ) : (
         <div className="sat-refresh-status">
           <p>
-            품질 기준은 미확정입니다. 생성 결과에는 AOI 유효 비율과 실패 사유를
-            표시하며 자동 공개하지 않습니다.
+            품질 기준은 미확정입니다. 생성이 끝나면 AOI 유효 비율과 실패 사유를
+            작업 결과에 기록합니다.
           </p>
           {!processable && (
             <p role="alert">
@@ -242,145 +300,10 @@ function SceneDetail({
           </button>
         </div>
       )}
-      {refreshJob?.state === 'SUCCEEDED' &&
-        refreshJob.appliedAt &&
-        refreshJob.result?.assetId && (
-          <section
-            className="sat-refresh-status"
-            aria-label="생성된 NDVI 산출물"
-          >
-            <h4>생성된 NDVI 결과</h4>
-            <Preview
-              key={refreshJob.id}
-              url={`/api/admin/jobs/${refreshJob.id}/ndvi-refresh/raster-content`}
-            />
-            {refreshJob.result.summary?.quality && (
-              <p>
-                AOI 유효 비율 ·{' '}
-                {typeof refreshJob.result.summary.quality.ndvi_ratio ===
-                'number'
-                  ? `${(refreshJob.result.summary.quality.ndvi_ratio * 100).toFixed(1)}%`
-                  : '계산 불가'}
-                {' · '}구름·그림자 마스크 적용 · 품질 기준 미확정
-              </p>
-            )}
-            {analysisJob?.state === 'SUCCEEDED' &&
-              analysisJob.result?.summary &&
-              typeof analysisJob.result.summary.segmentsWithMean === 'number' &&
-              typeof analysisJob.result.summary.segmentCount === 'number' && (
-                <p>
-                  구간 분석 · {analysisJob.result.summary.segmentsWithMean}/
-                  {analysisJob.result.summary.segmentCount}개 구간에서 NDVI 산출
-                </p>
-              )}
-            {analysisJob?.state === 'SUCCEEDED' && (
-              <CandidatePublication
-                api={api}
-                job={analysisJob}
-                source={registered}
-                onChanged={onChanged}
-              />
-            )}
-          </section>
-        )}
     </>
   );
 }
 
-function CandidatePublication({
-  api,
-  job,
-  source,
-  onChanged,
-}: {
-  api: Api;
-  job: Job;
-  source?: NdviSource;
-  onChanged: () => void;
-}) {
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
-  const published =
-    source &&
-    ['PUBLISHED', 'REFERENCE_ONLY'].includes(source.publicationStatus);
-
-  async function review() {
-    setPending(true);
-    setMessage('');
-    try {
-      await api(`/api/admin/jobs/${job.id}/review`, post());
-      setMessage('검수가 완료됐습니다. 확인 후 공개할 수 있습니다.');
-      onChanged();
-    } catch (error) {
-      setMessage(`검수 실패 · ${String(error)}`);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function publish() {
-    setPending(true);
-    setMessage('');
-    try {
-      const current = await api<{ revision: number }>(
-        `/api/admin/jobs/${job.id}/publication`,
-        { cache: 'no-store' },
-      );
-      await api(
-        `/api/admin/jobs/${job.id}/publish?expectedRevision=${current.revision}`,
-        post(),
-      );
-      setMessage(`공개 개정 R${current.revision + 1}이 적용됐습니다.`);
-      onChanged();
-    } catch (error) {
-      setMessage(
-        String(error).includes('(409)')
-          ? '공개 버전이 변경됐습니다. 새로고침 후 다시 확인하세요.'
-          : `공개 실패 · ${String(error)}`,
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="sat-review-actions">
-      <h4>검수 및 공개</h4>
-      {published ? (
-        <p role="status">
-          {source?.publicationStatus === 'REFERENCE_ONLY'
-            ? '참고용 공개'
-            : '공개'}{' '}
-          · R{source?.publicationRevision}
-        </p>
-      ) : job.reviewedAt ? (
-        <>
-          <p>검수 완료 · 아직 공개되지 않았습니다.</p>
-          <button
-            type="button"
-            className="sat-primary"
-            disabled={pending}
-            onClick={() => void publish()}
-          >
-            {pending ? '공개 처리 중…' : '검수 결과 공개'}
-          </button>
-        </>
-      ) : (
-        <>
-          <p>NDVI 미리보기와 구간 분석 결과를 확인한 뒤 검수를 완료하세요.</p>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => void review()}
-          >
-            {pending ? '검수 처리 중…' : '산출물 검수 완료'}
-          </button>
-        </>
-      )}
-      {message && <p role="status">{message}</p>}
-    </div>
-  );
-}
 export function SatellitePage({
   api,
   mountain,
@@ -392,7 +315,7 @@ export function SatellitePage({
 }: Props) {
   const [revision, setRevision] = useState(0);
   const [inventory, setInventory] = useState<{
-    revision: number;
+    mountainId: string;
     data?: MonitoringSources;
     jobs?: Job[];
   }>();
@@ -403,15 +326,33 @@ export function SatellitePage({
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const [message, setMessage] = useState('');
-  const [requestedAsset, setRequestedAsset] = useState<string>();
+  const [finalizingJobId, setFinalizingJobId] = useState<string>();
   const [finalizeError, setFinalizeError] = useState<{
     jobId: string;
     message: string;
   }>();
   const finalizing = useRef(new Set<string>());
   const finalizeAttempted = useRef(new Set<string>());
+  const [autoApplyError, setAutoApplyError] = useState<{
+    jobId: string;
+    message: string;
+  }>();
+  const autoApplying = useRef(new Set<string>());
+  const autoApplyAttempted = useRef(new Set<string>());
   const detail = useRef<HTMLElement>(null);
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
+  const refreshJobs = useCallback(async () => {
+    const jobs = await api<Job[]>('/api/admin/jobs');
+    const mountainJobs = jobs.filter(
+      (j) =>
+        ['NDVI', 'NDVI_REFRESH'].includes(j.kind) && j.mountainId === mountain,
+    );
+    setInventory((current) =>
+      current?.mountainId === mountain
+        ? { ...current, jobs: mountainJobs }
+        : current,
+    );
+  }, [api, mountain]);
   useEffect(() => {
     if (!mountain) return;
     const controller = new AbortController();
@@ -427,7 +368,7 @@ export function SatellitePage({
     ]).then(([list, jobs]) => {
       if (!controller.signal.aborted)
         setInventory({
-          revision,
+          mountainId: mountain,
           data:
             list.status === 'fulfilled' && list.value.mountainId === mountain
               ? list.value
@@ -445,30 +386,91 @@ export function SatellitePage({
     return () => controller.abort();
   }, [api, mountain, revision]);
   const name = mountains.find((m) => m.id === mountain)?.name ?? '선택 산';
-  const current = inventory?.revision === revision ? inventory : undefined;
+  const current = inventory?.mountainId === mountain ? inventory : undefined;
   const data = current?.data;
   const sources = data?.ndviSources ?? [];
   const finalizeRefresh = useCallback(
-    async (jobId: string, retry = false) => {
-      if (retry) finalizeAttempted.current.delete(jobId);
+    async (jobId: string) => {
       if (finalizing.current.has(jobId) || finalizeAttempted.current.has(jobId))
         return;
       finalizing.current.add(jobId);
+      setFinalizingJobId(jobId);
       finalizeAttempted.current.add(jobId);
       try {
-        await api(`/api/admin/jobs/${jobId}/ndvi-refresh/register`, post());
-        setFinalizeError((currentError) =>
-          currentError?.jobId === jobId ? undefined : currentError,
-        );
-        refresh();
-      } catch (error) {
-        setFinalizeError({ jobId, message: String(error) });
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            await api(`/api/admin/jobs/${jobId}/ndvi-refresh/register`, post());
+            setFinalizeError((currentError) =>
+              currentError?.jobId === jobId ? undefined : currentError,
+            );
+            refresh();
+            return;
+          } catch (error) {
+            const status = Number(String(error).match(/\((\d{3})\)/)?.[1]);
+            const retryable =
+              !Number.isFinite(status) ||
+              status === 408 ||
+              status === 429 ||
+              status >= 500;
+            if (!retryable || attempt === 2) {
+              setFinalizeError({ jobId, message: String(error) });
+              return;
+            }
+            await new Promise((resolve) =>
+              window.setTimeout(resolve, 500 * 2 ** attempt),
+            );
+          }
+        }
       } finally {
         finalizing.current.delete(jobId);
+        setFinalizingJobId((currentJobId) =>
+          currentJobId === jobId ? undefined : currentJobId,
+        );
       }
     },
     [api, refresh],
   );
+  const finalizeAnalysis = useCallback(
+    async (jobId: string) => {
+      if (
+        autoApplying.current.has(jobId) ||
+        autoApplyAttempted.current.has(jobId)
+      )
+        return;
+      autoApplying.current.add(jobId);
+      autoApplyAttempted.current.add(jobId);
+      try {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            await api(`/api/admin/jobs/${jobId}/ndvi-auto-publish`, post());
+            setAutoApplyError((currentError) =>
+              currentError?.jobId === jobId ? undefined : currentError,
+            );
+            refresh();
+            return;
+          } catch (error) {
+            const status = Number(String(error).match(/\((\d{3})\)/)?.[1]);
+            const retryable =
+              !Number.isFinite(status) ||
+              status === 408 ||
+              status === 429 ||
+              status >= 500;
+            if (!retryable || attempt === 2) {
+              setAutoApplyError({ jobId, message: String(error) });
+              return;
+            }
+            await new Promise((resolve) =>
+              window.setTimeout(resolve, 500 * 2 ** attempt),
+            );
+          }
+        }
+      } finally {
+        autoApplying.current.delete(jobId);
+      }
+    },
+    [api, refresh],
+  );
+  // A completed generation is registered automatically; that API enqueues segment analysis.
   useEffect(() => {
     for (const job of current?.jobs ?? [])
       if (
@@ -478,14 +480,36 @@ export function SatellitePage({
       )
         void finalizeRefresh(job.id);
   }, [current?.jobs, finalizeRefresh]);
+  useEffect(() => {
+    for (const job of current?.jobs ?? [])
+      if (
+        job.kind === 'NDVI' &&
+        job.request.automaticPublication &&
+        job.state === 'SUCCEEDED' &&
+        !job.appliedAt
+      )
+        void finalizeAnalysis(job.id);
+  }, [current?.jobs, finalizeAnalysis]);
   const activeJobs = current?.jobs?.some((j) =>
     ['QUEUED', 'RUNNING'].includes(j.state),
   );
   useEffect(() => {
     if (!activeJobs) return;
-    const timer = window.setTimeout(refresh, 4000);
-    return () => window.clearTimeout(timer);
-  }, [activeJobs, refresh, revision]);
+    let polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        await refreshJobs();
+      } catch {
+        // Keep the last known status when a poll temporarily fails.
+      } finally {
+        polling = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => window.clearInterval(timer);
+  }, [activeJobs, refreshJobs]);
   const years = [...new Set(sources.map((s) => s.seasonYear))];
   if (data)
     years.push(
@@ -504,13 +528,6 @@ export function SatellitePage({
   const primary = (items: NdviSource[]) => items.find(canMap) ?? items[0];
   const items = selectedSeason ? group(selectedSeason) : [];
   const image = asset ? items.find((s) => s.assetId === asset) : primary(items);
-  const job = image
-    ? current?.jobs?.find(
-        (j) => j.kind === 'NDVI' && j.request.asset?.id === image.assetId,
-      )
-    : undefined;
-  const active = job?.state === 'RUNNING' || job?.state === 'QUEUED';
-  const retry = job?.state === 'FAILED' || job?.state === 'CANCELLED';
   const refreshJob = scene
     ? current?.jobs?.find(
         (j) =>
@@ -531,47 +548,13 @@ export function SatellitePage({
     finalizeError && finalizeError.jobId === refreshJob?.id
       ? finalizeError.message
       : undefined;
-  const open = (s: NdviSource) => {
-    setScene(undefined);
-    setYear(s.seasonYear);
-    setSeason(s.season);
-    setAsset(s.assetId);
-    setMessage('');
-  };
-  async function enqueue() {
-    if (!image || submitting.current || active) return;
-    submitting.current = true;
-    setRequestedAsset(image.assetId);
-    setMessage('');
-    setPending(true);
-    try {
-      if (retry && job)
-        await api('/api/admin/jobs/' + job.id + '/retry', post());
-      else
-        await api(
-          '/api/admin/jobs',
-          post({ kind: 'NDVI', mountainId: mountain, assetId: image.assetId }),
-        );
-      setMessage('분석을 요청했습니다. 새로고침으로 진행 상태를 확인하세요.');
-      refresh();
-    } catch (error) {
-      setMessage(
-        String(error).includes('(409)')
-          ? '동일 작업이 있거나 상태가 변경되었습니다. 새로고침하세요.'
-          : '요청 실패 · 작업 목록과 입력 자료를 확인한 후 다시 시도하세요.',
-      );
-    } finally {
-      submitting.current = false;
-      setPending(false);
-    }
-  }
   async function startRefresh(item: Scene) {
     if (submitting.current || !mountain) return;
     submitting.current = true;
     setPending(true);
     setMessage('');
     try {
-      await api(
+      const { id } = await api<{ id: string }>(
         `/api/admin/mountains/${encodeURIComponent(mountain)}/ndvi-refresh`,
         post({
           provider: 'earth-search',
@@ -579,10 +562,34 @@ export function SatellitePage({
           itemId: item.id,
         }),
       );
-      setMessage(
-        '후보 처리 작업을 등록했습니다. 진행 상태를 자동으로 확인합니다.',
-      );
-      refresh();
+      setInventory((current) => {
+        if (current?.mountainId !== mountain) return current;
+        const job: Job = {
+          id,
+          kind: 'NDVI_REFRESH',
+          mountainId: mountain,
+          state: 'QUEUED',
+          error: null,
+          reviewedAt: null,
+          appliedAt: null,
+          request: {
+            automaticPublication: true,
+            scene: {
+              provider: 'earth-search',
+              collection: item.collection,
+              itemId: item.id,
+            },
+          },
+        };
+        return {
+          ...current,
+          jobs: [
+            ...(current.jobs ?? []).filter((existing) => existing.id !== id),
+            job,
+          ],
+        };
+      });
+      void refreshJobs().catch(() => undefined);
     } catch (error) {
       setMessage(`NDVI 생성 요청 실패 · ${String(error)}`);
     } finally {
@@ -590,15 +597,6 @@ export function SatellitePage({
       setPending(false);
     }
   }
-  const retryJob = async (jobToRetry: Job) => {
-    try {
-      await api(`/api/admin/jobs/${jobToRetry.id}/retry`, post());
-      setMessage('작업을 다시 요청했습니다.');
-      refresh();
-    } catch (error) {
-      setMessage(`재시도 실패 · ${String(error)}`);
-    }
-  };
   return (
     <main className="admin-page satellite-page">
       <h1>위성영상 관리</h1>
@@ -613,7 +611,15 @@ export function SatellitePage({
                 <select
                   disabled={pending || !mountains.length}
                   value={mountain}
-                  onChange={(e) => onMountainChange(e.target.value)}
+                  onChange={(e) => {
+                    setInventory(undefined);
+                    setYear(undefined);
+                    setSeason(undefined);
+                    setAsset(undefined);
+                    setScene(undefined);
+                    setMessage('');
+                    onMountainChange(e.target.value);
+                  }}
                 >
                   {!mountain && <option value="">산 선택</option>}
                   {mountains.map((m) => (
@@ -672,8 +678,8 @@ export function SatellitePage({
                       }}
                     >
                       <Preview
-                        key={s?.rasterUrl ?? key}
-                        url={s && canMap(s) ? s.rasterUrl : null}
+                        key={s ? (rasterPreviewUrl(mountain, s) ?? key) : key}
+                        url={s ? rasterPreviewUrl(mountain, s) : null}
                         empty={s ? '미리보기 미제공' : '자료 없음'}
                       />
                       <strong>
@@ -702,6 +708,7 @@ export function SatellitePage({
             selected={scene}
             onSelect={(item) => {
               setScene(item);
+              setMessage('');
               if (item) detail.current?.scrollIntoView({ block: 'start' });
             }}
           />
@@ -713,22 +720,27 @@ export function SatellitePage({
               <SceneDetail
                 item={scene}
                 registered={sources.find((s) => matches(s, scene))}
-                api={api}
-                open={open}
                 refreshJob={refreshJob}
                 analysisJob={refreshAnalysisJob}
                 processing={processPending}
                 finishing={Boolean(
-                  refreshJob && finalizing.current.has(refreshJob.id),
+                  refreshJob && finalizingJobId === refreshJob.id,
                 )}
                 finalizeError={refreshFinalizeError}
-                onProcess={startRefresh}
-                onRetryRefresh={(jobToRetry) => void retryJob(jobToRetry)}
-                onRetryFinalize={(jobToRetry) =>
-                  void finalizeRefresh(jobToRetry.id, true)
+                automaticApplyError={
+                  autoApplyError?.jobId === refreshAnalysisJob?.id
+                    ? autoApplyError?.message
+                    : undefined
                 }
-                onRetryAnalysis={(jobToRetry) => void retryJob(jobToRetry)}
-                onChanged={refresh}
+                onRetryAutomaticApply={() => {
+                  if (!refreshAnalysisJob) return;
+                  autoApplyAttempted.current.delete(refreshAnalysisJob.id);
+                  setAutoApplyError(undefined);
+                  void finalizeAnalysis(refreshAnalysisJob.id);
+                }}
+                message={message}
+                onProcess={startRefresh}
+                onOpenJobs={onOpenJobs}
               />
             ) : !data ? (
               <p>보유 현황을 확인하세요.</p>
@@ -759,8 +771,8 @@ export function SatellitePage({
                 ) : (
                   <>
                     <Preview
-                      key={image.rasterUrl ?? image.assetId}
-                      url={canMap(image) ? image.rasterUrl : null}
+                      key={rasterPreviewUrl(mountain, image) ?? image.assetId}
+                      url={rasterPreviewUrl(mountain, image)}
                     />
                     <dl>
                       <dt>영상 출처</dt>
@@ -816,73 +828,18 @@ export function SatellitePage({
             )}
           </section>
           <section className="sat-panel">
-            <h2>분석 적용 과정</h2>
-            <dl>
-              <dt>01 영상 확보</dt>
-              <dd>
-                {scene ? '후보 정보 저장' : image ? 'NDVI 등록 완료' : '미선택'}
-              </dd>
-              <dt>02 품질 확인</dt>
-              <dd>{!scene && image ? quality(image) : '유효 픽셀 · 구름'}</dd>
-              <dt>03 식생지수 산출</dt>
-              <dd>NDVI</dd>
-              <dt>04 분석 적용</dt>
-              <dd>
-                {!scene && image?.publicationStatus === 'REFERENCE_ONLY'
-                  ? '구름·그림자 마스크 미확인 · 정식 집계 제외'
-                  : '검수 후 공개'}
-              </dd>
-            </dl>
-            {!scene && image && (
-              <>
-                {!current?.jobs ? (
-                  <p role="alert">작업 목록 조회 실패</p>
-                ) : job ? (
-                  <p>
-                    최근 구간 분석 · {states[job.state] ?? job.state}{' '}
-                    {job.state === 'SUCCEEDED' &&
-                      (job.reviewedAt ? '· 검수 완료' : '· 검수 대기')}
-                  </p>
-                ) : (
-                  <p>최근 100건에 해당 분석 작업 없음</p>
-                )}
-                {job?.error && <p role="alert">{job.error}</p>}
-                {current?.jobs &&
-                  (retry ||
-                    (!job &&
-                      ['REGISTERED', 'LEGACY', 'VERSION_MISMATCH'].includes(
-                        image.publicationStatus,
-                      ))) && (
-                    <button disabled={pending} onClick={() => void enqueue()}>
-                      {pending
-                        ? '요청 중…'
-                        : retry
-                          ? '구간 분석 재시도'
-                          : 'NDVI 구간 분석 요청'}
-                    </button>
-                  )}
-                {message && requestedAsset === image.assetId && (
-                  <p role="status">{message}</p>
-                )}
-              </>
-            )}
-            <details>
-              <summary>원본 수집 및 NDVI 등록</summary>
-              <p>
-                검색으로 저장한 후보 중 같은 산과 계절의 적색·근적외선·품질
-                밴드를 기존 수동 도구(analysis.refresh_season)로 수집하고 NDVI를
-                생성합니다. 승인된 영역 품질 기준을 적용하세요. 이미 처리한
-                자료는 아래에서 등록할 수 있습니다.
-              </p>
-              <NdviRegistration
-                api={api}
-                mountain={mountain}
-                onRegistered={refresh}
-              />
-            </details>
+            <h2>분석 작업과 결과</h2>
+            <p>
+              후보의 NDVI 생성·등록·구간 분석은 자동으로 이어집니다. 처리 상태와
+              결과는 운영 관리에서 확인하세요.
+            </p>
             <div className="sat-actions">
-              <button onClick={onOpenJobs}>전체 작업 이력</button>
-              <button onClick={onOpenPublication}>전체 검수·개정 관리</button>
+              <button type="button" onClick={onOpenJobs}>
+                분석 작업 보기
+              </button>
+              <button type="button" onClick={onOpenPublication}>
+                분석 결과 보기
+              </button>
             </div>
           </section>
         </aside>

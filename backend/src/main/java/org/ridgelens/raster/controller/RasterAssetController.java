@@ -53,4 +53,13 @@ public class RasterAssetController {
       @PathVariable UUID assetId, @RequestHeader HttpHeaders headers) throws IOException {
     return RasterContent.response(service.contentPath(assetId), headers, null);
   }
+
+  @GetMapping("/api/admin/mountains/{mountainId}/raster-assets/{assetId}/content")
+  public ResponseEntity<StreamingResponseBody> adminContent(
+      @PathVariable String mountainId,
+      @PathVariable UUID assetId,
+      @RequestHeader HttpHeaders headers)
+      throws IOException {
+    return RasterContent.response(service.adminContentPath(mountainId, assetId), headers, null);
+  }
 }

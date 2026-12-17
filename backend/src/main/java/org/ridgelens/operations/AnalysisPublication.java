@@ -66,7 +66,8 @@ class AnalysisPublication {
         )
         SELECT (SELECT count(*) FROM analysis_jobs j, selected_mountain m
                 WHERE (m.id IS NULL OR j.mountain_id=m.id)
-                  AND j.kind IN ('NDVI','SUNLIGHT') AND j.state='SUCCEEDED' AND j.reviewed_at IS NULL),
+                  AND j.kind IN ('NDVI','SUNLIGHT') AND j.state='SUCCEEDED' AND j.reviewed_at IS NULL
+                  AND j.request->>'automaticPublication' IS DISTINCT FROM 'true'),
                (SELECT count(*) FROM publications p
                 WHERE (split_part(p.scope,'/',1)='NDVI' AND p.target->'visible'='true'::jsonb)
                    OR (split_part(p.scope,'/',1)='SUNLIGHT' AND p.target->>'analysisId' IS NOT NULL)),
@@ -110,9 +111,41 @@ class AnalysisPublication {
       verifyStoredDaily(job, report);
       target.set("daily", checked.daily());
     }
+    if (job.kind().equals("NDVI") && job.request().path("automaticPublication").asBoolean(false))
+      target.put("automaticPublication", true);
     if (job.kind().equals("NDVI")) replaceSeason(job, actor);
     activate(job, target);
-    return record(scope, expected + 1, target, actor);
+    Publication publication = record(scope, expected + 1, target, actor);
+    db.update("UPDATE analysis_jobs SET applied_at=now(),updated_at=now() WHERE id=?", id);
+    return publication;
+  }
+
+  @Transactional
+  Publication publishGeneratedNdvi(UUID id, String actor) {
+    var job = jobs.get(id, true);
+    if (!job.kind().equals("NDVI")
+        || !job.state().equals("SUCCEEDED")
+        || !job.request().path("automaticPublication").asBoolean(false))
+      throw ApiException.conflict("NDVI job is not ready for automatic publication");
+
+    Publication current = state(id);
+    if (job.appliedAt() != null) return current;
+    if (id.toString().equals(current.target().path("jobId").asText())
+        && current.target().path("visible").asBoolean()) {
+      db.update(
+          "UPDATE analysis_jobs SET applied_at=COALESCE(applied_at,now()),updated_at=now() WHERE id=?",
+          id);
+      return current;
+    }
+
+    if (job.reviewedAt() == null) {
+      // reviewed_by references admin_accounts, so record the authenticated initiator.
+      db.update(
+          "UPDATE analysis_jobs SET reviewed_by=?,reviewed_at=now(),updated_at=now() WHERE id=? AND reviewed_at IS NULL",
+          actor,
+          id);
+    }
+    return publish(id, state(id).revision(), actor);
   }
 
   @Transactional

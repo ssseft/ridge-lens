@@ -32,7 +32,12 @@ export function AdminPage({
   onMountainRegistered,
   onPublicationChanged,
 }: {
-  mountains: { id: string; name: string }[];
+  mountains: {
+    id: string;
+    name: string;
+    longitude: number;
+    latitude: number;
+  }[];
   mountain?: string;
   segment?: string;
   page: AdminSection;
@@ -44,14 +49,54 @@ export function AdminPage({
   onPublicationChanged: () => void;
 }) {
   const [opsTab, setOpsTab] = useState<'sources' | 'jobs' | 'inspection'>(
-    'sources',
+    'jobs',
+  );
+  const [analysisTab, setAnalysisTab] = useState<'jobs' | 'publication'>(
+    'jobs',
   );
   const [chosenMountain, setChosenMountain] = useState<string>();
   const target = chosenMountain ?? mountain ?? '';
+  const mountainTarget = target === '__new__' ? '' : target;
   const [revision, setRevision] = useState(0);
+  const [requestOpen, setRequestOpen] = useState(false);
   const { session, api, message, pending, login } = admin;
-  const site = mountains.find(({ id }) => id === target);
+  const site = mountains.find(({ id }) => id === mountainTarget);
   const selectedSegment = mountain === target ? segment : undefined;
+  const registeredMountain = (mountainId: string) => {
+    setRevision((value) => value + 1);
+    setChosenMountain(mountainId);
+    onMountainRegistered();
+  };
+  const sourceControls = (
+    <div className="admin-source-controls">
+      <label className="admin-source-target">
+        <span>대상 산</span>
+        <select
+          value={target}
+          onChange={(event) => setChosenMountain(event.target.value)}
+        >
+          <option value="">산 선택</option>
+          {mountains.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+          {target &&
+            target !== '__new__' &&
+            !mountains.some((item) => item.id === target) && (
+              <option value={target}>{target} · 등록 처리 중</option>
+            )}
+          <option value="__new__">신규 산 등록</option>
+        </select>
+      </label>
+      <SourceFiles
+        api={api}
+        mountain={target}
+        mountains={mountains}
+        onSubmitted={() => setRevision((value) => value + 1)}
+      />
+    </div>
+  );
 
   if (session === undefined)
     return (
@@ -121,7 +166,7 @@ export function AdminPage({
       <SatellitePage
         key={target}
         api={api}
-        mountain={target}
+        mountain={mountainTarget}
         mountains={mountains}
         onMountainChange={setChosenMountain}
         onOpenImage={onOpenImage}
@@ -161,22 +206,13 @@ export function AdminPage({
             </div>
 
             {page === 'overview' && (
-              <div className="admin-actions">
-                <button
-                  className="button"
-                  type="button"
-                  onClick={() => setOpsTab('inspection')}
-                >
-                  겨울철 점검·조치 바로가기
-                </button>
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => onPageChange('jobs')}
-                >
-                  새 분석 요청
-                </button>
-              </div>
+              <button
+                className="button"
+                type="button"
+                onClick={() => setOpsTab('inspection')}
+              >
+                겨울철 점검·조치 바로가기
+              </button>
             )}
           </header>
           {page !== 'overview' && (
@@ -212,22 +248,6 @@ export function AdminPage({
             </nav>
           )}
           {message && <p role="alert">{message}</p>}
-          {page !== 'jobs' && page !== 'publication' && page !== 'overview' && (
-            <label className="admin-target">
-              대상 산{' '}
-              <select
-                value={target}
-                onChange={(event) => setChosenMountain(event.target.value)}
-              >
-                <option value="">산 선택</option>
-                {mountains.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
         </>
       )}
       {page === 'overview' && (
@@ -248,68 +268,80 @@ export function AdminPage({
               </button>
             ))}
           </nav>
-          <label className="admin-target">
-            대상 산{' '}
-            <select
-              value={target}
-              onChange={(e) => setChosenMountain(e.target.value)}
-            >
-              <option value="">산 선택</option>
-              {mountains.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
           {opsTab === 'sources' && (
-            <div className="admin-source-page">
-              <MountainInputs
-                api={api}
-                mountain={target}
-                satellite={false}
-                revision={revision}
-              />
-              <SourceFiles api={api} />
-              <AnalysisJobs
-                key={'ops-source/' + target}
-                api={api}
-                mountain={target}
-                mountains={mountains}
-                onMountainChange={setChosenMountain}
-                panel="sources"
-                onRegistered={() => {
-                  setRevision((v) => v + 1);
-                  onMountainRegistered();
-                }}
-              />
-            </div>
+            <>
+              {sourceControls}
+              <div className="admin-source-page">
+                <MountainInputs
+                  api={api}
+                  mountain={mountainTarget}
+                  satellite={false}
+                  revision={revision}
+                />
+                <AnalysisJobs
+                  key={'ops-source/' + target}
+                  api={api}
+                  mountains={mountains}
+                  mountain={mountainTarget}
+                  panel="sources"
+                  refreshRevision={revision}
+                  onRegistered={registeredMountain}
+                />
+              </div>
+            </>
           )}
           {opsTab === 'jobs' && (
-            <div className="admin-grid">
-              <AnalysisJobs
-                key={'ops-jobs/' + target}
-                api={api}
-                mountain={target}
-                mountains={mountains}
-                onMountainChange={setChosenMountain}
-                panel="jobs"
-                onPublicationChanged={onPublicationChanged}
-              />
-              <AnalysisJobs
-                key={'ops-publication/' + target}
-                api={api}
-                mountain={target}
-                mountains={mountains}
-                onMountainChange={setChosenMountain}
-                panel="publication"
-                onPublicationChanged={onPublicationChanged}
-              />
+            <div className="admin-analysis-workspace">
+              <nav className="analysis-tabs" aria-label="분석 작업과 결과">
+                {(['jobs', 'publication'] as const).map((tab) => (
+                  <button
+                    className={`analysis-tab${analysisTab === tab ? ' active' : ''}`}
+                    type="button"
+                    key={tab}
+                    aria-current={analysisTab === tab ? 'page' : undefined}
+                    onClick={() => setAnalysisTab(tab)}
+                  >
+                    {tab === 'jobs' ? '분석 작업' : '분석 결과'}
+                  </button>
+                ))}
+              </nav>
+              <div
+                className="admin-analysis-panel"
+                hidden={analysisTab !== 'jobs'}
+              >
+                <AnalysisJobs
+                  key="ops-analysis/jobs"
+                  api={api}
+                  mountains={mountains}
+                  mountain=""
+                  panel="jobs"
+                  refreshRevision={revision}
+                  requestOpen={requestOpen}
+                  onRequestOpenChange={setRequestOpen}
+                  onRegistered={registeredMountain}
+                  onPublicationChanged={onPublicationChanged}
+                />
+              </div>
+              <div
+                className="admin-analysis-panel"
+                hidden={analysisTab !== 'publication'}
+              >
+                <AnalysisJobs
+                  key="ops-analysis/publication"
+                  api={api}
+                  mountains={mountains}
+                  mountain=""
+                  panel="publication"
+                  refreshRevision={revision}
+                  onRegistered={registeredMountain}
+                  onPublicationChanged={onPublicationChanged}
+                />
+              </div>
             </div>
           )}
           {opsTab === 'inspection' && (
             <FieldInspectionPage
-              mountainId={target}
+              mountainId={mountainTarget}
               mountainName={site?.name ?? target}
               segmentId={selectedSegment}
               api={api}
@@ -318,17 +350,11 @@ export function AdminPage({
               onMountainChange={setChosenMountain}
             />
           )}
-          <div className="admin-actions operations-shortcuts">
-            <button onClick={() => onPageChange('satellite')}>
-              위성영상 관리
-            </button>
-            <button onClick={() => onPageChange('settings')}>환경 설정</button>
-          </div>
         </>
       )}
       {page === 'inspection' && (
         <FieldInspectionPage
-          mountainId={target}
+          mountainId={mountainTarget}
           mountainName={site?.name ?? target}
           segmentId={selectedSegment}
           api={api}
@@ -338,27 +364,26 @@ export function AdminPage({
         />
       )}
       {page === 'sources' && (
-        <div className="admin-source-page">
-          <MountainInputs
-            api={api}
-            mountain={target}
-            satellite={false}
-            revision={revision}
-          />
-          <SourceFiles api={api} />
-          <AnalysisJobs
-            key={`sources/${target}`}
-            api={api}
-            mountain={target}
-            mountains={mountains}
-            onMountainChange={setChosenMountain}
-            panel="sources"
-            onRegistered={() => {
-              setRevision((value) => value + 1);
-              onMountainRegistered();
-            }}
-          />
-        </div>
+        <>
+          {sourceControls}
+          <div className="admin-source-page">
+            <MountainInputs
+              api={api}
+              mountain={mountainTarget}
+              satellite={false}
+              revision={revision}
+            />
+            <AnalysisJobs
+              key={`sources/${target}`}
+              api={api}
+              mountains={mountains}
+              mountain={mountainTarget}
+              panel="sources"
+              refreshRevision={revision}
+              onRegistered={registeredMountain}
+            />
+          </div>
+        </>
       )}
 
       {(page === 'jobs' || page === 'publication') && (
@@ -366,10 +391,13 @@ export function AdminPage({
           <AnalysisJobs
             key={`${page}/${target}`}
             api={api}
-            mountain={target}
             mountains={mountains}
-            onMountainChange={setChosenMountain}
+            mountain=""
             panel={page}
+            refreshRevision={revision}
+            requestOpen={requestOpen}
+            onRequestOpenChange={setRequestOpen}
+            onRegistered={registeredMountain}
             onPublicationChanged={onPublicationChanged}
           />
         </div>

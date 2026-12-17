@@ -11,7 +11,8 @@ record OperationRequest(
     UUID assetId,
     OffsetDateTime from,
     OffsetDateTime to,
-    Draft draft) {
+    Draft draft,
+    Boolean automaticPublication) {
   enum Kind {
     INTAKE,
     NDVI,
@@ -24,6 +25,7 @@ record OperationRequest(
       Double latitude,
       Double elevationM,
       JsonNode analysisArea,
+      JsonNode stacSearchArea,
       String trailVersion,
       String encoding,
       List<Double> bounds,

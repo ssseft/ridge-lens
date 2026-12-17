@@ -615,3 +615,76 @@ R01은 부분 완료다. R02에는 격리 볼륨의 두 산, 관악산 사계절
 - 선택한 위성 후보 상세에서 NDVI 생성 상태와 실패 재시도를 유지하면서, 등록된 미공개 COG 미리보기·AOI 유효 비율·구간별 산출 개수를 표시한다. 구간 분석이 성공하면 같은 상세에서 산출물 검수와 공개를 순서대로 진행하고 공개 개정을 확인할 수 있다. 기존 작업 생성·Worker·분석·검수 및 공개 계약은 유지했다.
 - 검수 전 NDVI 확인을 위해 관리자 인증이 필요한 `/api/admin/jobs/{id}/ndvi-refresh/raster-content` 경로를 추가했다. 성공 및 등록된 NDVI_REFRESH 작업의 자산이 같은 산에 연결된 경우만 스트리밍한다. 공개 래스터 경로의 접근 조건은 바꾸지 않았다. DB·Flyway 변경은 없다.
 - 백엔드 `spotlessCheck bootJar` 통과. `docker compose up --build -d --wait frontend` 및 DB·백엔드·프론트엔드 health 통과. 컨테이너 `pnpm build`와 수정 화면 Prettier 검사는 통과했다. 미인증 프리뷰 요청은 401을 반환했다. 수정 화면 ESLint는 기존 `SatellitePage.tsx`의 effect/ref 규칙 위반 3건으로 실패했다. 인증된 실제 래스터 프리뷰와 브라우저 화면은 Computer Use 브라우저 호스트가 unavailable이고 Chrome 창이 최소화 상태라 확인하지 못했다. 테스트 스위트는 실행하지 않았다.
+
+### 2026-12-18 · R16 NDVI 전체 산출물 목록과 한 화면 검수·공개
+
+- 위성영상 관리에 산별 NDVI 전체 산출물 목록을 추가했다. 관측일, 품질, 생성 작업, 구간 분석 상태·통계 수, 공개 상태·개정 번호를 카드에 표시하고, 선택하면 관리자 전용 큰 미리보기와 구간별 통계를 확인할 수 있다. 산을 바꾸면 이전 선택과 목록을 비운다. 다수의 래스터를 한꺼번에 열지 않도록 카드 미리보기는 화면에 가까워질 때 불러온다.
+- 관리자 `monitoring-sources` 응답에 산출물별 최신 NDVI 분석 작업 및 NDVI_REFRESH 생성 작업을 연결했다. `/api/admin/mountains/{mountainId}/raster-assets/{assetId}/content`는 산·자산 연결을 확인하고 관리자 경로에서만 스트리밍한다. `/api/admin/jobs/{id}/ndvi-stats`는 작업 산출 파일 체크섬을 검증한 뒤 구간 ID를 문자열로 반환한다. 공개 래스터 API와 환경 모니터링의 공개본 선택 조건은 변경하지 않았다.
+- 선택 산출물의 `검수 완료 및 공개 적용`은 `POST /api/admin/jobs/{id}/review-and-publish?expectedRevision=...` 한 번으로 검수 기록과 공개 개정을 같은 트랜잭션에서 처리한다. 검수 전 검증 또는 공개 중 오류가 나면 검수 기록과 DB 공개 상태가 함께 롤백된다. `검수만 완료하고 보류`는 기존 검수 경로를 이용하고, 이후 상세에서 공개 적용할 수 있다. 분석 작업 목록의 실패·재시도와 결과 목록의 이력·복원은 유지했다. Flyway/DB 스키마 변경은 없다.
+- 검증: 백엔드 `spotlessCheck test bootJar` 통과(37개 결과, 실패/오류 0, skipped 15). 프론트 `format:check`, `typecheck`, `build` 통과(356 modules; 기존 500KB 초과 번들 경고). 전체 ESLint는 기존 `SatellitePage.tsx`의 `react-hooks/set-state-in-effect` 1건과 `react-hooks/refs` 2건으로 실패했으며 이 변경으로 새로운 lint 오류는 추가되지 않았다. `docker compose config --quiet`, 전체 Compose build/health와 마지막 프론트 재빌드/health 통과. `git diff --check` 통과.
+- 현재 Compose DB의 관악산 NDVI는 4건(공개 3, 검수 완료·보류 1)이며 네 건 모두 분석 성공, 각각 291/291 구간 통계를 가진다. 후보 생성 작업 연결 쿼리도 네 건 모두 성공 상태로 확인했다. 공개 NDVI 목록은 3건만 반환했고 관리자 목록과 미리보기는 비인증 요청에 401을 반환했다. 현재 DB에는 실패 작업이 없어 실패·재시도 동작은 실제 작업으로 재현하지 않았다. 공개 이력은 최대 revision 10까지 존재함을 확인했으나 복원 요청은 현재 공개본을 변경하므로 실행하지 않았다. 관리자 인증 후 화면 조작 및 검수·공개 실패 주입 검증은 이번 세션에서 수행하지 않았다.
+
+
+### 2026-12-18 · 후보 처리 한 번 요청 후 NDVI 등록과 구간 분석 자동 연결
+
+- 위성영상 관리의 별도 등록 NDVI 산출물 목록, 수백 개 구간 통계 표, 화면 안 검수·공개 조작과 수동 등록/분석 요청을 제거했다. 계절별 기존 보유 영상과 신규 후보 검색은 유지한다. 신규 후보에는 이 후보로 NDVI 생성·등록·구간 분석 버튼 하나만 둔다.
+- 버튼은 NDVI_REFRESH 작업을 요청한다. 화면이 작업 목록을 폴링하다 생성 성공을 감지하면 POST /api/admin/jobs/{id}/ndvi-refresh/register를 자동 호출하고, 기존 등록 트랜잭션이 래스터를 등록한 뒤 NDVI 구간 분석 작업을 요청한다. 프론트는 연결 작업 상태를 갱신하며 운영 관리의 분석 작업/결과 화면으로 이동할 수 있게 했다. 등록 API의 네트워크 오류·408·429·5xx는 총 3회까지 자동 시도하고, 이후 실패는 분석 작업 확인 링크로 안내한다. 재시도는 무한 반복하지 않는다.
+- 운영 관리의 실패 작업 재시도 및 분석 결과 확인/공개 기능은 기존 위치에 유지한다. 이번 정리에서 백엔드 API·DB/Flyway 스키마는 변경하지 않았다. 실제 외부 후보를 대상으로 한 인증된 생성 작업은 실행하지 않았고, analysis-worker 컨테이너는 기동 상태를 확인했다.
+- 검증: pnpm format:check, pnpm lint, pnpm typecheck, pnpm build 통과(기존 500KB 초과 번들 경고). docker compose config --quiet, docker compose up --build -d --wait frontend, docker compose ps 통과. DB·백엔드·프론트엔드 healthy, analysis-worker 실행 중이며 /api/mountains가 관악산·북한산을 반환했다.
+
+### 2026-12-18 · 공개 전 NDVI 관리자 미리보기 연결
+
+- 원인: 계절별 NDVI 카드에는 공개본 판정을 통과한 경우에만 공개 래스터 URL이 연결된다. 비공개 분석 자산은 URL이 없어서 `미리보기 미제공`으로 표시됐다. 관악산 DB에서는 등록 자산 8건 중 3건이 미공개였고, 별도 1건은 현재 revision이 `visible=false`였다. 캐시된 STAC 후보 163건은 모두 HTTPS 썸네일이 있어 후보 썸네일 누락은 원인이 아니었다.
+- 위성영상 관리 화면에서는 공개 영상에 기존 공개 URL을 쓰고, 그 외 등록 NDVI에는 관리자 전용 `/api/admin/mountains/{mountainId}/raster-assets/{assetId}/content` 경로를 쓴다. 새 경로는 mountain-asset 연결과 NDVI 여부를 확인하고 `AdminSessions` 인증 필터를 거친다. 공개 URL과 환경 모니터링 접근 조건은 유지했다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과. 백엔드 `spotlessCheck build` 통과. `docker compose up --build -d --wait frontend` 후 DB·백엔드·프론트엔드 healthy, Worker 실행 중. 비인증 관리자 미리보기는 401, 같은 미공개 자산의 공개 경로는 404를 반환했다. 로그인한 브라우저에서 래스터가 실제 렌더링되는 장면은 확인하지 않았다.
+
+### 2026-12-18 · NDVI 후보 분석 완료 후 환경 지도 자동 적용
+
+- 원인: 후보 생성·등록 흐름이 구간 NDVI 작업을 enqueue한 뒤 종료되고, 기존의 검수·공개 API 호출은 제거된 위성영상 화면에만 연결돼 있었다. 관악산 2026-10-08 후보도 생성과 291개 구간 분석은 성공했지만 공개 개정은 만들어지지 않았다.
+- 신규 NDVI 후보 요청에 자동 적용 의도를 기록하고, 등록이 만든 NDVI 작업이 성공하면 위성영상 화면이 관리자 전용 자동 공개 API를 이어 호출한다. API는 기존 분석 파일 체크섬, 래스터, 등산로 스냅샷, 구간 통계를 동일 트랜잭션에서 다시 검증한 뒤 개정 이력과 활성 포인터를 함께 기록한다. 품질 상태 `UNKNOWN`은 기존 응답 규칙에 따라 참고용으로 노출한다. 실패 시 이전 공개본은 유지된다.
+- 등록/분석의 비동기 상태와 공개 적용 완료·실패를 화면에 표시하고, 자동 처리 작업은 운영 관리에서 수동 검수·공개 버튼 대신 자동 적용 상태를 보여준다. 구버전에서 분석까지만 끝난 미공개 후보는 한 번의 재처리 요청으로 새 자동 흐름을 탈 수 있게 했다. Flyway 변경은 없다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 500KB 초과 번들 경고). 백엔드 `spotlessCheck bootJar` 통과. `docker compose up --build -d --wait backend frontend`와 `docker compose ps` 통과, DB·백엔드·프론트 healthy, analysis-worker 실행 중. 테스트 스위트는 실행하지 않았다.
+- 현재 DB의 기존 2026-10-08 작업은 변경 전 작업이라 아직 미공개로 유지되며, 새 화면에서 재처리 CTA를 선택해야 자동 적용된다. 2026-10-28은 기존 공개 개정 3으로 유지된다. 10-08을 새 흐름으로 적용하면 같은 산·계절의 현재본은 새 개정으로 교체되고 이전 공개본은 이력에 남는다. 인증된 후보 재처리 및 공개 적용은 실제 실행하지 않았다.
+
+### 2026-12-18 · NDVI 자동 적용 500 오류 수정
+
+- 원인: `analysis_jobs.reviewed_by`는 `admin_accounts.username` 외래 키인데 자동 적용 코드가 존재하지 않는 `SYSTEM:NDVI_AUTO`를 저장했다. 2026-11-07 관측 후보는 생성과 291개 구간 분석이 성공했지만 공개 트랜잭션이 롤백되어 개정이나 활성 포인터가 생성되지 않았고, 기존 공개본은 유지됐다.
+- 자동 검증 기록에 인증된 관리자 ID를 사용하도록 수정했다. 실패 후 같은 분석 결과를 재시도할 수 있게 화면에 `자동 반영 재시도` 버튼을 추가했다. Flyway 스키마와 기존 데이터는 변경하지 않았다.
+- 검증: 프론트 포맷·린트·타입 검사·빌드, 백엔드 `spotlessCheck bootJar`, Compose backend/frontend 재빌드·health 통과. 재배포 후 DB의 분석 작업은 `SUCCEEDED`이나 아직 `applied_at`과 공개 개정이 없음을 확인했다. 수정 코드로 인증된 재시도는 실행되지 않아 실제 공개 완료는 미검증이다. 재배포 과정에서 관리자 세션은 재로그인이 필요할 수 있다.
+
+### 2026-12-18 · 운영 관리 원천자료 업로드와 작업 진행 상태 개선
+
+- 백엔드 확인: `POST /api/admin/files`는 `source_files`에 파일과 체크섬만 저장하며 산 ID를 받지 않는다. `analysis_jobs.mountain_id`에는 mountains FK가 없고 INTAKE 요청은 산 ID 형식만 검증한다. Worker 미리보기가 성공한 뒤 승인·등록을 하면 `SourceIntake`가 같은 트랜잭션에서 파일을 선택 산의 등산로/DSM 연결 테이블에 연결한다. 대상 산이 없으면 이 단계에서 `mountains`를 생성한다.
+- 상단 운영 도구막대에 산 선택을 왼쪽에, `새 분석 요청` 아래 `원천 파일 올리기`를 오른쪽에 배치했다. 업로드는 대화상자에서 등산로 ZIP 또는 DSM GeoTIFF, 연결 산 및 필요한 원천 메타데이터를 받아 파일 업로드와 INTAKE 작업 생성을 이어서 실행한다. 새 산 선택은 ID·이름·좌표 및 별도 위성 검색 AOI를 받는다. Worker가 AOI를 검증하며 승인·등록 때 `analysis_area`와 `stac_search_area`를 각각 저장한다. 원시 JSON 등록 요청 UI를 제거하고 안전한 미리보기 승인 단계는 보존했다.
+- 작업 목록의 산/유형/상태 필터를 제거하고 선택 산의 작업을 한 화면에 표시한다. QUEUED/RUNNING은 4초 폴링과 불확정 progress 표시기로 행 및 상세에서 확인한다. 새 분석 요청은 대화상자로 옮겼고 작업 상세, 취소·재시도·미리보기 승인, 결과 검수·공개 동작을 유지했다. DB 스키마 변경이나 Flyway 마이그레이션은 없다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 500KB 초과 번들 경고). 백엔드 `spotlessCheck bootJar` 통과. `docker compose up --build -d --wait backend frontend analysis-worker` 통과; DB·백엔드·프론트엔드·Worker 상태를 확인했고 프론트 HTTP 및 `/api/mountains` 응답을 확인했다. 테스트와 로그인 브라우저 조작, 실제 원천 파일 업로드·승인은 실행하지 않았다.
+
+### 2026-12-18 · 위성영상 NDVI 진행 상태 국소 갱신
+
+- 원인: 진행 상황을 확인할 때마다 위성영상 목록과 작업을 함께 다시 요청했고, 새 응답 전까지 화면 전체를 로딩 상태로 바꿔 깜빡임이 발생했다.
+- 백그라운드에서는 작업 목록만 4초 간격으로 조회하고 선택된 영상의 상세 상태를 갱신한다. 기존 보유 영상과 카드 미리보기는 새 응답을 기다리는 동안 유지한다. 요청 직후 대기 작업을 화면 상태에 추가해 폴링 전에도 진행 표시가 이어지도록 했다.
+- 영상 상세에 값이 없는 HTML `<progress>`를 추가해 요청 접수, NDVI 생성, 구간 분석, 환경 지도 반영 단계를 불확정 진행 상태와 함께 보여준다. DB와 API 계약 변경은 없다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 대용량 JS 청크 경고). `docker compose up --build -d --wait frontend` 완료; Compose 의존성으로 backend도 재빌드됐다. DB·백엔드·프론트 healthy, analysis-worker 실행 중이며 프론트 HTTP와 `/api/mountains` 응답을 확인했다. 인증된 화면 조작 및 실제 NDVI 작업 실행은 하지 않았다.
+
+### 2026-12-18 · 운영관리 분석 작업·결과 탭과 페이지네이션
+
+- 운영관리의 분석 작업 및 결과 화면을 단일 목록으로 바꿨다. `분석 작업` 탭이 기본 선택이며 `분석 결과`와 전환하면 페이지가 1로 초기화된다. 두 목록을 나란히 보여주던 상태 요약 카드를 제거하고, 전체 건수·10건 단위 범위·이전/번호/다음 페이지를 표시한다. 목록은 기존 작업 상세·취소·재시도·검수·공개 기능 및 실제 API 자료를 사용한다.
+- 기존 `GET /api/admin/jobs`는 최근 100건을 반환하므로 기존 위성영상 화면과 호출 호환성을 유지하고, 관리자 전용 `GET /api/admin/jobs/page?mountain=&panel=&page=`를 추가했다. 서버에서 총 건수, 패널별 필터, 페이지당 10건, 현재 작업의 대기/실행 여부를 조회한다. 대기/실행/완료/실패 배지 색상을 맞추고 실행 중에는 퍼센트를 뜻하지 않는 4점 불확정 표시기를 보여준다. 운영관리 맨 아래 위성영상·환경설정 바로가기는 제거했다. DB 및 Flyway 변경은 없다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 500KB 초과 JS 청크 경고). 백엔드 `spotlessCheck bootJar`, `test` 통과. `docker compose up --build -d --wait backend frontend analysis-worker`와 프론트 변경 반영을 위한 재빌드 모두 성공, DB·백엔드·프론트·Worker healthy. `/api/mountains`는 산 2건을 반환했고 새 관리자 페이지 경로는 인증 없이 401을 반환했다. Compose DB에는 작업 30건(전부 `SUCCEEDED`), 성공한 NDVI/SUNLIGHT 결과 15건이 있어 10건 페이지의 예상 페이지 수는 각각 3/2이며, DB 조회로 작업/결과 필터 조건을 확인했다. 현재 대기/실행/실패 작업은 없어 해당 실시간 상태 전환을 관찰할 데이터는 없었다. Chrome에서 RidgeLens 탭은 발견했으나 사용자 입력 감지 뒤 브라우저 상태 캡처에 실패해 로그인 UI에서 탭 전환·페이지 이동을 직접 조작하지 못했다. 따라서 실제 브라우저의 빈 목록·상태 갱신·조회 실패/로딩 표시는 미검증이며 구현의 API 응답 분기와 컴포넌트 코드를 기준으로 확인했다.
+
+### 2026-12-18 · 운영관리 분석 탭 상태 유지와 원천자료 도구 위치 조정
+
+- 분석 작업·결과 화면을 각각 계속 마운트한 채 비활성 화면만 숨겨 탭 전환 후 목록 페이지 상태가 유지되게 했다. 두 목록의 범위는 전체 산으로 설정했다. 분석 목록 전체를 흰색 바탕에 놓고 기존 겨울철 점검·조치 화면은 변경하지 않았다.
+- 공통 상단 도구막대에서 산 선택, 새 분석 요청, 원천 파일 버튼을 제거했다. 산 선택과 원천 파일 업로드 버튼은 원천자료 탭의 오른쪽으로 옮겼고, 버튼 표기를 `원천 파일 업로드`로 정리했다. DB/API/Flyway 변경은 없다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 500KB 초과 JS 청크 경고). `docker compose up --build -d --wait frontend` 성공, Compose DB·백엔드·프론트 healthy 및 Worker 실행 상태 확인. 프론트와 `/api/mountains` HTTP 200. 로그인 화면에서 두 탭의 실제 페이지 상태 유지와 원천자료 버튼 위치를 조작 확인하지 못해 브라우저 UI 검증은 미수행이다.
+
+### 2026-12-18 · 원천자료 작업 목록 흰색 패널
+
+- 원천자료 등록 작업 목록에만 흰 배경, 테두리와 안쪽 여백을 적용해 페이지 바탕과 구분했다. 분석 작업·결과 및 겨울철 점검·조치 스타일은 변경하지 않았다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 500KB 초과 JS 청크 경고). `docker compose up --build -d --wait frontend` 성공, 컨테이너 healthy. 브라우저에서 실제 대비 확인은 수행하지 않았다.
+
+### 2026-12-18 · 후보 생성 작업과 구간 NDVI 분석 구분
+
+- 목록에서 `NDVI_REFRESH`를 `후보 NDVI 생성` 또는 등록 후 `후보 NDVI 생성·등록`, `NDVI`를 `등산로 구간 NDVI 분석`으로 표시한다. 생성 작업 결과의 `analysisJobId`도 연결 분석 ID와 상태로 보여준다.
+- Compose DB에서 `dd302053`은 2025-07-10 장면 `S2C_52SCG_20250710_0_L2A`의 생성·등록 작업이며, 결과가 `66d9dab4`를 분석 작업으로 지정한다. `66d9dab4`는 등록 asset `a8095ebb`를 사용해 291/291 구간 평균을 계산했고 상태는 성공, 품질은 `UNKNOWN`이다. 이 분석 작업은 아직 `applied_at`이 없고 현재 공개 target에도 해당 asset이 없어 공식 환경 지도 현재본은 아니다.
+- 검증: 프론트 `format:check`, `lint`, `typecheck`, `build` 통과(기존 대용량 JS 청크 경고). Compose 프론트 재빌드 및 health 통과. DB의 부모·자식 작업 연결과 asset/구간 요약을 읽기 전용 쿼리로 확인했다.

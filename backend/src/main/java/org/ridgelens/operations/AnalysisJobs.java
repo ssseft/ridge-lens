@@ -2,6 +2,7 @@ package org.ridgelens.operations;
 
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 @RequiredArgsConstructor
 class AnalysisJobs {
+  private static final int PAGE_SIZE = 10;
+
   private final JdbcTemplate db;
   private final JsonMapper json;
   private final TrailRepository trails;
@@ -39,6 +42,8 @@ class AnalysisJobs {
       input.put("trailHash", hash);
       if (request.kind() == OperationRequest.Kind.NDVI) {
         input.set("asset", asset(request.assetId(), request.mountainId()));
+        if (Boolean.TRUE.equals(request.automaticPublication()))
+          input.put("automaticPublication", true);
       } else {
         if (request.from() == null
             || request.to() == null
@@ -157,7 +162,8 @@ class AnalysisJobs {
     }
     var input =
         json.createObjectNode()
-            .put("settingsVersion", "ndvi-refresh-v1")
+            .put("settingsVersion", "ndvi-refresh-v2")
+            .put("automaticPublication", true)
             .put("trailHash", trailHash);
     input
         .putObject("scene")
@@ -266,6 +272,41 @@ class AnalysisJobs {
     return db.query("SELECT * FROM analysis_jobs ORDER BY created_at DESC LIMIT 100", this::row);
   }
 
+  Page page(String mountain, String panel, int requestedPage) {
+    if (requestedPage < 0) throw ApiException.badRequest("Invalid job page");
+
+    String filter =
+        switch (panel) {
+          case "jobs" -> "";
+          case "sources" -> " AND kind='INTAKE'";
+          case "publication" -> " AND kind IN ('NDVI','SUNLIGHT') AND state='SUCCEEDED'";
+          default -> throw ApiException.badRequest("Invalid job panel");
+        };
+    var arguments = new ArrayList<Object>();
+    if (mountain != null && !mountain.isBlank()) {
+      filter += " AND mountain_id=?";
+      arguments.add(mountain);
+    }
+
+    String from = " FROM analysis_jobs WHERE true" + filter;
+    long total = db.queryForObject("SELECT count(*)" + from, Long.class, arguments.toArray());
+    long active =
+        db.queryForObject(
+            "SELECT count(*)" + from + " AND state IN ('QUEUED','RUNNING')",
+            Long.class,
+            arguments.toArray());
+    int page = total == 0 ? 0 : (int) Math.min(requestedPage, (total - 1) / PAGE_SIZE);
+    var pageArguments = new ArrayList<>(arguments);
+    pageArguments.add(PAGE_SIZE);
+    pageArguments.add((long) page * PAGE_SIZE);
+    List<Job> items =
+        db.query(
+            "SELECT *" + from + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            this::row,
+            pageArguments.toArray());
+    return new Page(items, total, page, PAGE_SIZE, active > 0);
+  }
+
   Job get(UUID id, boolean lock) {
     var matches =
         db.query(
@@ -330,4 +371,6 @@ class AnalysisJobs {
       UUID token,
       String reviewedAt,
       String appliedAt) {}
+
+  record Page(List<Job> items, long total, int page, int pageSize, boolean hasActiveJobs) {}
 }
