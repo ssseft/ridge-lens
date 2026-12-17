@@ -90,7 +90,7 @@ class OperationsController {
 
   @PostMapping("/jobs/{id}/ndvi-refresh/register")
   NdviRefreshRegistration.Result registerNdviRefresh(
-      @PathVariable UUID id, HttpServletRequest request) {
+      @PathVariable UUID id, HttpServletRequest request) throws Exception {
     return ndviRefresh.register(id, AdminSessions.actor(request));
   }
 

@@ -385,7 +385,9 @@ export function SatellitePage({
     refreshJob?.state === 'QUEUED' ||
     refreshJob?.state === 'RUNNING';
   const refreshFinalizeError =
-    finalizeError?.jobId === refreshJob?.id ? finalizeError.message : undefined;
+    finalizeError && finalizeError.jobId === refreshJob?.id
+      ? finalizeError.message
+      : undefined;
   const open = (s: NdviSource) => {
     setScene(undefined);
     setYear(s.seasonYear);

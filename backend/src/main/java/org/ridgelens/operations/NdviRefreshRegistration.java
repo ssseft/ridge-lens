@@ -19,12 +19,13 @@ class NdviRefreshRegistration {
   private final RasterService rasters;
 
   @Transactional
-  Result register(UUID id, String actor) {
+  Result register(UUID id, String actor) throws Exception {
     var job = jobs.get(id, true);
     if (!job.kind().equals("NDVI_REFRESH"))
       throw ApiException.badRequest("Expected an NDVI refresh job");
     if (job.appliedAt() != null) return registered(job.result());
-    if (!job.state().equals("SUCCEEDED")) throw ApiException.conflict("NDVI generation is not complete");
+    if (!job.state().equals("SUCCEEDED"))
+      throw ApiException.conflict("NDVI generation is not complete");
 
     Path dir = results.verify(job, false);
     var manifest = results.read(dir, "asset.json");
