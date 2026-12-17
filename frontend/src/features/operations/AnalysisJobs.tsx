@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { post, type Api } from '../auth/adminApi';
 
 type Job = {
@@ -13,10 +13,16 @@ type Job = {
   result?: { summary: Record<string, unknown> };
 };
 type Version = { revision: number };
+type Publication = Version & { scope: string };
+type PublicationSummary = {
+  pendingReview: number;
+  active: number;
+  previousRevisions: number;
+};
 type JobDetails = {
   id: string;
   attempts: unknown[];
-  version?: Version;
+  version?: Publication;
   history?: { revisions: Version[] };
 };
 type Asset = {
@@ -74,6 +80,14 @@ export function AnalysisJobs({
   const [kindFilter, setKindFilter] = useState('ALL');
   const [stateFilter, setStateFilter] = useState('ALL');
   const [details, setDetails] = useState<JobDetails>();
+  const [publicationSummary, setPublicationSummary] = useState<{
+    mountain: string;
+    counts: PublicationSummary;
+  }>();
+  const [publishing, setPublishing] = useState(false);
+  const publicationRequest = useRef<AbortController>(undefined);
+  const listRequest = useRef<AbortController>(undefined);
+  const detailRequest = useRef<AbortController>(undefined);
 
   const draftKey = `${panel}/${mountain}`;
   const request =
@@ -96,21 +110,47 @@ export function AnalysisJobs({
   const input =
     draft?.key === draftKey ? draft.value : JSON.stringify(request, null, 2);
 
-  async function refresh() {
-    setJobs(await api<Job[]>('/api/admin/jobs'));
-  }
+  const refresh = useCallback(async () => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    const { signal } = controller;
+    const loadJobs = api<Job[]>('/api/admin/jobs', { signal }).then((rows) => {
+      if (!signal.aborted) setJobs(rows);
+    });
+    if (panel !== 'publication') return loadJobs;
+
+    await Promise.all([
+      loadJobs,
+      api<PublicationSummary>(
+        `/api/admin/jobs/publication-summary?mountain=${encodeURIComponent(mountain)}`,
+        { signal },
+      )
+        .then((counts) => {
+          if (!signal.aborted) setPublicationSummary({ mountain, counts });
+        })
+        .catch((error: unknown) => {
+          if (!signal.aborted) setPublicationSummary(undefined);
+          throw error;
+        }),
+    ]);
+  }, [api, mountain, panel]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void api<Job[]>('/api/admin/jobs', { signal: controller.signal })
-      .then((rows) => {
-        if (!controller.signal.aborted) setJobs(rows);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setMessage(String(error));
-      });
-    return () => controller.abort();
-  }, [api]);
+    void refresh().catch((error: unknown) => {
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        setMessage(String(error));
+    });
+    return () => listRequest.current?.abort();
+  }, [refresh]);
+
+  useEffect(
+    () => () => {
+      detailRequest.current?.abort();
+      publicationRequest.current?.abort();
+    },
+    [api, mountain],
+  );
 
   useEffect(() => {
     if (!mountain || panel === 'sources') return;
@@ -146,17 +186,91 @@ export function AnalysisJobs({
   };
 
   const view = async (job: Job) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    const { signal } = controller;
+    setDetails(undefined);
     const path = `/api/admin/jobs/${job.id}`;
-    const attempts = await api<unknown[]>(`${path}/attempts`);
     if (job.kind === 'INTAKE') {
-      setDetails({ id: job.id, attempts });
+      const attempts = await api<unknown[]>(`${path}/attempts`, { signal });
+      if (!signal.aborted) setDetails({ id: job.id, attempts });
       return;
     }
-    const [version, history] = await Promise.all([
-      api<Version>(`${path}/publication`),
-      api<{ revisions: Version[] }>(`${path}/history`),
+    const [attempts, version, history] = await Promise.all([
+      api<unknown[]>(`${path}/attempts`, { signal }),
+      api<Publication>(`${path}/publication`, { signal }),
+      api<{ revisions: Version[] }>(`${path}/history`, { signal }),
     ]);
-    setDetails({ id: job.id, attempts, version, history });
+    if (!signal.aborted) setDetails({ id: job.id, attempts, version, history });
+  };
+
+  const changePublication = async (job: Job, restoreRevision?: number) => {
+    if (
+      publicationRequest.current ||
+      details?.id !== job.id ||
+      !details.version
+    )
+      return;
+    const reviewedVersion = details.version;
+    const path = `/api/admin/jobs/${job.id}`;
+    const operation = restoreRevision === undefined ? 'publish' : 'restore';
+    const revision =
+      restoreRevision === undefined ? '' : `&revision=${restoreRevision}`;
+    const changedMessage =
+      '공개 상태가 변경되었습니다. 최신 목록과 상세를 다시 불러왔습니다. 개정을 확인한 뒤 다시 선택하세요.';
+    const reload = async (message: string) => {
+      await Promise.all([refresh(), view(job)]);
+      setMessage(message);
+    };
+
+    const controller = new AbortController();
+    publicationRequest.current = controller;
+    const { signal } = controller;
+    setPublishing(true);
+    setMessage('');
+    try {
+      const latest = await api<Publication>(`${path}/publication`, {
+        cache: 'no-store',
+        signal,
+      });
+      if (signal.aborted) return;
+      if (
+        latest.scope !== reviewedVersion.scope ||
+        latest.revision !== reviewedVersion.revision
+      ) {
+        await reload(changedMessage);
+        return;
+      }
+
+      try {
+        await api(
+          `${path}/${operation}?expectedRevision=${latest.revision}${revision}`,
+          {
+            ...post(),
+            signal,
+          },
+        );
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('(409)')))
+          throw error;
+        await reload(changedMessage);
+        return;
+      }
+      if (signal.aborted) return;
+      onPublicationChanged?.();
+      await reload('작업 상태를 갱신했습니다.');
+    } catch (error) {
+      if (signal.aborted) return;
+      detailRequest.current?.abort();
+      setDetails(undefined);
+      setMessage(
+        `공개 상태를 확인하지 못했습니다. 목록과 작업 상세를 다시 확인하세요. ${String(error)}`,
+      );
+    } finally {
+      publicationRequest.current = undefined;
+      setPublishing(false);
+    }
   };
 
   const mountainJobs = jobs?.filter(
@@ -170,15 +284,11 @@ export function AnalysisJobs({
       (kindFilter === 'ALL' || job.kind === kindFilter) &&
       (stateFilter === 'ALL' || job.state === stateFilter),
   );
-  const pendingReview =
-    mountainJobs?.filter((job) => job.state === 'SUCCEEDED' && !job.reviewedAt)
-      .length ?? 0;
-  const published =
-    mountainJobs?.filter((job) => job.appliedAt !== null).length ?? 0;
+  const counts =
+    publicationSummary?.mountain === mountain
+      ? publicationSummary.counts
+      : undefined;
   const currentJob = rows?.find((job) => job.id === details?.id);
-  const detailsPath = currentJob
-    ? `/api/admin/jobs/${currentJob.id}`
-    : undefined;
   const currentVersion =
     details?.id === currentJob?.id ? details?.version : undefined;
   const currentAssets =
@@ -204,17 +314,16 @@ export function AnalysisJobs({
           ).map(([label, state]) => {
             const count =
               state === 'PENDING'
-                ? pendingReview
+                ? counts?.pendingReview
                 : state === 'PUBLISHED'
-                  ? published
+                  ? counts?.active
                   : state === 'HISTORY'
-                    ? '상세 조회'
-                    : (mountainJobs?.filter((job) => job.state === state)
-                        .length ?? 0);
+                    ? counts?.previousRevisions
+                    : mountainJobs?.filter((job) => job.state === state).length;
             return (
               <article className="admin-metric" key={label}>
                 <span>{label}</span>
-                <strong>{jobs ? count : '—'}</strong>
+                <strong>{count ?? '—'}</strong>
                 <small>
                   {state === 'HISTORY'
                     ? '산출물별 개정 이력'
@@ -274,6 +383,7 @@ export function AnalysisJobs({
         <button
           className="button"
           type="button"
+          disabled={publishing}
           onClick={() =>
             void refresh().catch((error: unknown) => setMessage(String(error)))
           }
@@ -340,10 +450,15 @@ export function AnalysisJobs({
                         <button
                           className="button"
                           type="button"
+                          disabled={publishing}
                           onClick={() =>
-                            void view(job).catch((error: unknown) =>
-                              setMessage(String(error)),
-                            )
+                            void view(job).catch((error: unknown) => {
+                              if (!(
+                                error instanceof Error &&
+                                error.name === 'AbortError'
+                              ))
+                                setMessage(String(error));
+                            })
                           }
                         >
                           상세 보기
@@ -393,17 +508,12 @@ export function AnalysisJobs({
                             <button
                               className="button button-primary"
                               type="button"
-                              disabled={!currentVersion}
-                              onClick={() =>
-                                perform(async () => {
-                                  await api(
-                                    `${path}/publish?expectedRevision=${currentVersion?.revision}`,
-                                    post(),
-                                  );
-                                  onPublicationChanged?.();
-                                  await view(job);
-                                })
+                              disabled={
+                                publishing ||
+                                !currentVersion ||
+                                currentJob?.id !== job.id
                               }
+                              onClick={() => void changePublication(job)}
                             >
                               승인본 공개
                             </button>
@@ -623,15 +733,9 @@ export function AnalysisJobs({
                           className="button"
                           type="button"
                           key={item.revision}
+                          disabled={publishing}
                           onClick={() =>
-                            perform(async () => {
-                              await api(
-                                `${detailsPath}/restore?expectedRevision=${currentVersion?.revision}&revision=${item.revision}`,
-                                post(),
-                              );
-                              onPublicationChanged?.();
-                              await view(currentJob);
-                            })
+                            void changePublication(currentJob, item.revision)
                           }
                         >
                           개정 {item.revision} 복원

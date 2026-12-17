@@ -6,7 +6,6 @@ import { FieldInspectionPage } from '../inspection/FieldInspectionPage';
 import { SatellitePage } from '../satellite/SatellitePage';
 import type { OpenImage } from '../../features/monitoring/sources';
 import { SettingsPage } from '../settings/SettingsPage';
-import { AdminDashboard } from './AdminDashboard';
 import { MountainInputs } from './MountainInputs';
 import './admin.css';
 
@@ -44,6 +43,9 @@ export function AdminPage({
   onMountainRegistered: () => void;
   onPublicationChanged: () => void;
 }) {
+  const [opsTab, setOpsTab] = useState<'sources' | 'jobs' | 'inspection'>(
+    'sources',
+  );
   const [chosenMountain, setChosenMountain] = useState<string>();
   const target = chosenMountain ?? mountain ?? '';
   const [revision, setRevision] = useState(0);
@@ -61,18 +63,13 @@ export function AdminPage({
     return (
       <main className="admin-page admin-login">
         <div className="admin-login-brand">
-          <strong>RIDGELENS / OPERATIONS</strong>
+          <strong>RidgeLens</strong>
           <h1>
-            데이터에서
+            위성영상 기반 등산로
             <br />
-            산행 환경까지
+            환경 모니터링 및 관리
           </h1>
-          <p>위성·지형·기상 데이터를 활용해 등산로 관리 판단을 지원합니다.</p>
-          <ol>
-            <li>산별 원천자료 등록</li>
-            <li>비동기 분석</li>
-            <li>결과 검수 및 환경 분석 적용</li>
-          </ol>
+          <p>산과 시점을 선택하여 환경을 확인합니다.</p>
         </div>
         <div className="admin-login-panel">
           <form
@@ -82,8 +79,9 @@ export function AdminPage({
               void login(new FormData(event.currentTarget));
             }}
           >
+            <p className="admin-login-eyebrow">RIDGELENS / ADMIN</p>
             <h2>관리자 로그인</h2>
-            <p>계정 정보를 입력해 관리자 공간에 접속하세요.</p>
+            <p>위성영상 기반 등산로 환경 모니터링</p>
             <label>
               아이디
               <input
@@ -143,6 +141,14 @@ export function AdminPage({
 
   return (
     <main className={`admin-page admin-page--${page}`}>
+      {page === 'overview' && (
+        <header className="admin-title operations-heading">
+          <div>
+            <h1>운영 관리</h1>
+            <p>산별 원천자료와 분석 작업, 공개 상태를 한곳에서 확인합니다.</p>
+          </div>
+        </header>
+      )}
       {page !== 'inspection' && (
         <>
           <header className="admin-title">
@@ -174,35 +180,40 @@ export function AdminPage({
               </div>
             )}
           </header>
-          <nav className="admin-tabs" aria-label="관리자 메뉴">
-            {page === 'sources' ? (
-              <>
-                <button
-                  type="button"
-                  aria-current={page === 'sources' ? 'page' : undefined}
-                  onClick={() => onPageChange('sources')}
-                >
-                  원천자료 관리
-                </button>
-                <button type="button" onClick={() => onPageChange('satellite')}>
-                  위성영상 관리
-                </button>
-              </>
-            ) : (
-              (['overview', 'jobs', 'publication'] as const).map((key) => (
-                <button
-                  type="button"
-                  key={key}
-                  aria-current={page === key ? 'page' : undefined}
-                  onClick={() => onPageChange(key as AdminSection)}
-                >
-                  {pages[key]}
-                </button>
-              ))
-            )}
-          </nav>
+          {page !== 'overview' && (
+            <nav className="admin-tabs" aria-label="관리자 메뉴">
+              {page === 'sources' ? (
+                <>
+                  <button
+                    type="button"
+                    aria-current={page === 'sources' ? 'page' : undefined}
+                    onClick={() => onPageChange('sources')}
+                  >
+                    원천자료 관리
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPageChange('satellite')}
+                  >
+                    위성영상 관리
+                  </button>
+                </>
+              ) : (
+                (['overview', 'jobs', 'publication'] as const).map((key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-current={page === key ? 'page' : undefined}
+                    onClick={() => onPageChange(key as AdminSection)}
+                  >
+                    {pages[key]}
+                  </button>
+                ))
+              )}
+            </nav>
+          )}
           {message && <p role="alert">{message}</p>}
-          {page !== 'jobs' && page !== 'publication' && (
+          {page !== 'jobs' && page !== 'publication' && page !== 'overview' && (
             <label className="admin-target">
               대상 산{' '}
               <select
@@ -221,12 +232,100 @@ export function AdminPage({
         </>
       )}
       {page === 'overview' && (
-        <AdminDashboard
-          mountains={mountains}
-          mountain={target}
-          api={api}
-          onPageChange={onPageChange}
-        />
+        <>
+          <nav className="admin-tabs operations-tabs" aria-label="운영 관리">
+            {(['sources', 'jobs', 'inspection'] as const).map((tab) => (
+              <button
+                type="button"
+                key={tab}
+                aria-current={opsTab === tab ? 'page' : undefined}
+                onClick={() => setOpsTab(tab)}
+              >
+                {tab === 'sources'
+                  ? '원천자료'
+                  : tab === 'jobs'
+                    ? '분석 작업 및 결과'
+                    : '현장점검 기록'}
+              </button>
+            ))}
+          </nav>
+          <label className="admin-target">
+            대상 산{' '}
+            <select
+              value={target}
+              onChange={(e) => setChosenMountain(e.target.value)}
+            >
+              <option value="">산 선택</option>
+              {mountains.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {opsTab === 'sources' && (
+            <div className="admin-source-page">
+              <MountainInputs
+                api={api}
+                mountain={target}
+                satellite={false}
+                revision={revision}
+              />
+              <SourceFiles api={api} />
+              <AnalysisJobs
+                key={'ops-source/' + target}
+                api={api}
+                mountain={target}
+                mountains={mountains}
+                onMountainChange={setChosenMountain}
+                panel="sources"
+                onRegistered={() => {
+                  setRevision((v) => v + 1);
+                  onMountainRegistered();
+                }}
+              />
+            </div>
+          )}
+          {opsTab === 'jobs' && (
+            <div className="admin-grid">
+              <AnalysisJobs
+                key={'ops-jobs/' + target}
+                api={api}
+                mountain={target}
+                mountains={mountains}
+                onMountainChange={setChosenMountain}
+                panel="jobs"
+                onPublicationChanged={onPublicationChanged}
+              />
+              <AnalysisJobs
+                key={'ops-publication/' + target}
+                api={api}
+                mountain={target}
+                mountains={mountains}
+                onMountainChange={setChosenMountain}
+                panel="publication"
+                onPublicationChanged={onPublicationChanged}
+              />
+            </div>
+          )}
+          {opsTab === 'inspection' && (
+            <FieldInspectionPage
+              mountainId={target}
+              mountainName={site?.name ?? target}
+              segmentId={selectedSegment}
+              api={api}
+              onBack={onBack}
+              mountains={mountains}
+              onMountainChange={setChosenMountain}
+            />
+          )}
+          <div className="admin-actions operations-shortcuts">
+            <button onClick={() => onPageChange('satellite')}>
+              위성영상 관리
+            </button>
+            <button onClick={() => onPageChange('settings')}>환경 설정</button>
+          </div>
+        </>
       )}
       {page === 'inspection' && (
         <FieldInspectionPage

@@ -56,6 +56,27 @@ class AnalysisPublication {
     return rows.isEmpty() ? new Publication(scope, 0, json.nullNode()) : rows.get(0);
   }
 
+  Summary summary(String mountain) {
+    return db.queryForObject(
+        """
+        WITH selected_mountain(id) AS (VALUES (NULLIF(CAST(? AS text), ''))),
+        publications AS (
+          SELECT p.scope,p.revision,p.target FROM analysis_publications p, selected_mountain m
+          WHERE m.id IS NULL OR split_part(p.scope,'/',2)=m.id
+        )
+        SELECT (SELECT count(*) FROM analysis_jobs j, selected_mountain m
+                WHERE (m.id IS NULL OR j.mountain_id=m.id)
+                  AND j.kind IN ('NDVI','SUNLIGHT') AND j.state='SUCCEEDED' AND j.reviewed_at IS NULL),
+               (SELECT count(*) FROM publications p
+                WHERE (split_part(p.scope,'/',1)='NDVI' AND p.target->'visible'='true'::jsonb)
+                   OR (split_part(p.scope,'/',1)='SUNLIGHT' AND p.target->>'analysisId' IS NOT NULL)),
+               (SELECT count(*) FROM analysis_publication_history h JOIN publications p USING(scope)
+                WHERE h.revision<p.revision)
+        """,
+        (r, i) -> new Summary(r.getLong(1), r.getLong(2), r.getLong(3)),
+        mountain);
+  }
+
   ListHistory history(UUID id) {
     String scope = scope(jobs.get(id, false));
     return new ListHistory(
@@ -406,6 +427,8 @@ class AnalysisPublication {
   }
 
   record Publication(String scope, int revision, JsonNode target) {}
+
+  record Summary(long pendingReview, long active, long previousRevisions) {}
 
   record ListHistory(java.util.List<History> revisions) {}
 
